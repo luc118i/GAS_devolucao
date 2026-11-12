@@ -1,0 +1,171 @@
+<script>
+(function () {
+  'use strict';
+
+  // ── utilitários ──────────────────────────────────────────────────────────
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs, filhos) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    [].concat(filhos == null ? [] : filhos).forEach(function (f) {
+      if (f == null || f === false) return;
+      el.appendChild(typeof f === 'object' ? f : document.createTextNode(String(f)));
+    });
+    return el;
+  }
+  function limpar(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  function novoId() {
+    var a = new Uint8Array(16); window.crypto.getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function normalizar(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  }
+  function moeda(n) {
+    if (n === null || n === undefined || n === '' || isNaN(Number(n))) return '—';
+    return Number(n).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+  function inteiro(n) { return Number(n || 0).toLocaleString('pt-BR'); }
+  function plural(n, um, varios) { return inteiro(n) + ' ' + (n === 1 ? um : varios); }
+
+  // Datas em texto "yyyy-MM-dd", sempre em UTC para não escorregar de dia com o fuso do navegador.
+  function utc(iso) { var p = iso.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function isoDe(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function somarDias(iso, n) { return isoDe(utc(iso) + n * 86400000); }
+  function segunda(iso) { var d = new Date(utc(iso)).getUTCDay(); return somarDias(iso, d === 0 ? -6 : 1 - d); }
+  function dataBr(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  /** "02/11 a 08/11/2026" */
+  function faixa(inicio, fim) { return dataBr(inicio).slice(0, 5) + ' a ' + dataBr(fim); }
+
+  function carregando(sim, texto) {
+    $('carregandoTexto').textContent = texto || 'Carregando…';
+    $('carregando').classList.toggle('oculto', !sim);
+  }
+  var timerToast;
+  function toast(texto) {
+    var t = $('toast'); t.textContent = texto; t.classList.remove('oculto');
+    clearTimeout(timerToast); timerToast = setTimeout(function () { t.classList.add('oculto'); }, 3500);
+  }
+  function msg(tipo, texto, lista) {
+    return h('div', { class: 'msg ' + tipo }, [texto, lista && lista.length ? h('ul', {}, lista.map(function (l) { return h('li', {}, l); })) : null]);
+  }
+  function selo(tipo, texto) { return h('span', { class: 'selo ' + tipo }, texto); }
+
+  /** google.script.run como Promise. Com `texto`, mostra o carregando de tela inteira. */
+  function chamar(fn, args, texto) {
+    if (texto) carregando(true, texto);
+    return new Promise(function (ok, falha) {
+      var runner = google.script.run
+        .withSuccessHandler(function (r) { if (texto) carregando(false); ok(r); })
+        .withFailureHandler(function (e) { if (texto) carregando(false); falha(e); });
+      runner[fn].apply(runner, args || []);
+    });
+  }
+  function erroServidor(e) {
+    return (e && e.message ? e.message : String(e)).replace(/^Exception:\s*/, '').replace(/^Error:\s*/, '');
+  }
+
+  // ── modal e painel ───────────────────────────────────────────────────────
+  var modalTravado = false;
+  function botao(texto, estilo, acao) { return h('button', { type: 'button', class: 'btn ' + estilo, onclick: acao }, texto); }
+  function abrirModal(titulo, corpo, acoes) {
+    $('modalTitulo').textContent = titulo;
+    var c = limpar($('modalCorpo')); corpo.forEach(function (el) { if (el) c.appendChild(el); });
+    var a = limpar($('modalAcoes')); acoes.forEach(function (b) { a.appendChild(b); });
+    $('modal').classList.remove('oculto');
+    if (a.lastChild) a.lastChild.focus();
+  }
+  function fecharModal() { if (!modalTravado) $('modal').classList.add('oculto'); }
+  function travarModal(sim) { modalTravado = !!sim; }
+
+  var focoAntes = null;
+  function abrirPainel(titulo, sub, filhos) {
+    focoAntes = document.activeElement;
+    $('painelTitulo').textContent = titulo;
+    $('painelSub').textContent = sub || '';
+    var c = limpar($('painelCorpo'));
+    filhos.forEach(function (f) { if (f) c.appendChild(f); });
+    $('painel').classList.remove('oculto');
+    $('veu').classList.remove('oculto');
+    $('btnFecharPainel').focus();
+  }
+  function fecharPainel() {
+    if ($('painel').classList.contains('oculto')) return;
+    $('painel').classList.add('oculto');
+    $('veu').classList.add('oculto');
+    if (focoAntes && focoAntes.focus) focoAntes.focus();
+  }
+  $('btnFecharPainel').addEventListener('click', fecharPainel);
+  $('veu').addEventListener('click', fecharPainel);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    if (!$('modal').classList.contains('oculto')) fecharModal(); else fecharPainel();
+  });
+
+  // ── navegação ────────────────────────────────────────────────────────────
+  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas' };
+  var viewAtual = 'home';
+  var temHistorico = !!(window.google && google.script && google.script.history);
+  var aoEntrar = {};
+
+  function irPara(v, semHistorico) {
+    if (!VIEWS[v]) v = 'home';
+    fecharPainel();
+    var mudou = v !== viewAtual;
+    viewAtual = v;
+    Object.keys(VIEWS).forEach(function (k) { $(VIEWS[k]).classList.toggle('oculto', k !== v); });
+    if (aoEntrar[v]) aoEntrar[v]();
+    atualizarBarra();
+    if (!mudou) return;
+    window.scrollTo(0, 0);
+    if (!semHistorico && temHistorico) google.script.history.push({ v: v }, {}, v === 'home' ? 'inicio' : v);
+  }
+  /** A barra fixa só existe na prévia da importação. */
+  var barraAtiva = false;
+  function atualizarBarra(sim) {
+    if (sim !== undefined) barraAtiva = !!sim;
+    var mostra = barraAtiva && viewAtual === 'importar';
+    $('rodape').classList.toggle('oculto', !mostra);
+    document.body.classList.toggle('com-barra', mostra);
+  }
+  if (temHistorico) google.script.history.setChangeHandler(function (e) { irPara((e.state && e.state.v) || 'home', true); });
+
+  $('btnMarca').addEventListener('click', function () { irPara('home'); });
+  $('btnImportar').addEventListener('click', function () { irPara('importar'); });
+  $('btnHistorico').addEventListener('click', function () { irPara('historico'); });
+  $('btnNotas').addEventListener('click', function () { irPara('notas'); });
+  $('btnVoltarNotas').addEventListener('click', function () { irPara('home'); });
+  $('btnVoltarImportar').addEventListener('click', function () { irPara('home'); });
+  $('btnVoltarHistorico').addEventListener('click', function () { irPara('home'); });
+
+  window.SR = {
+    $: $, h: h, limpar: limpar, msg: msg, selo: selo, toast: toast, chamar: chamar, erroServidor: erroServidor, novoId: novoId,
+    normalizar: normalizar, moeda: moeda, inteiro: inteiro, plural: plural, somarDias: somarDias, segunda: segunda, dataBr: dataBr, faixa: faixa,
+    botao: botao, abrirModal: abrirModal, fecharModal: fecharModal, travarModal: travarModal, abrirPainel: abrirPainel, fecharPainel: fecharPainel,
+    irPara: irPara, aoEntrar: aoEntrar, atualizarBarra: atualizarBarra, cfg: null
+  };
+
+  // ── início ───────────────────────────────────────────────────────────────
+  function iniciar() {
+    chamar('iniciar', [], 'Carregando…').then(function (cfg) {
+      SR.cfg = cfg;
+      $('usuario').textContent = cfg.usuario || 'sem login';
+      $('perfil').title = cfg.usuario || '';
+      $('avatar').textContent = (cfg.usuario || '·').charAt(0).toUpperCase();
+      $('versaoApp').textContent = 'versão ' + cfg.versao;
+      if (window.SRHome) SRHome.iniciar(cfg);
+      if (viewAtual === 'notas' && window.SRNotas) SRNotas.recarregar();
+    }).catch(function (e) {
+      limpar($('homeAviso')).appendChild(msg('erro', 'Não foi possível abrir: ' + erroServidor(e)));
+    });
+  }
+  window.addEventListener('load', iniciar);
+})();
+</script>

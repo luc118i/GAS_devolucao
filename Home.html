@@ -1,0 +1,317 @@
+<script>
+(function () {
+  'use strict';
+  var $ = SR.$, h = SR.h, limpar = SR.limpar;
+
+  // modo 'semana': `inicio` é a segunda-feira. modo 'mes': `mes` é "yyyy-MM" e valem as semanas que começam nele.
+  var st = { modo: 'semana', inicio: '', mes: '', dados: null, busca: '', hoje: '', carga: 0 };
+  var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  var SETA = '<svg class="lin-seta" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var ICONE_ENVIO = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V4.5M8 8.5l4-4 4 4M5 15v3a2 2 0 002 2h10a2 2 0 002-2v-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function svg(marcacao) { var c = document.createElement('span'); c.innerHTML = marcacao; return c.firstChild; }
+
+  // ── período ──────────────────────────────────────────────────────────────
+  function segundasDoMes(mes) {
+    var s = SR.segunda(mes + '-01'), lista = [];
+    if (s.slice(0, 7) !== mes) s = SR.somarDias(s, 7);
+    while (s.slice(0, 7) === mes) { lista.push(s); s = SR.somarDias(s, 7); }
+    return lista;
+  }
+  function periodo() {
+    if (st.modo === 'semana') return { de: st.inicio, ate: SR.somarDias(st.inicio, 6) };
+    var seg = segundasDoMes(st.mes);
+    return { de: seg[0], ate: SR.somarDias(seg[seg.length - 1], 6) };
+  }
+  function mesVizinho(mes, passo) {
+    var p = mes.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1 + passo, 1));
+    return d.toISOString().slice(0, 7);
+  }
+  function nomeMes(mes) { var p = mes.split('-'); return MESES[+p[1] - 1] + ' de ' + p[0]; }
+
+  function renderPeriodo() {
+    var p = periodo();
+    var estaSemana = st.modo === 'semana' && st.inicio === SR.segunda(st.hoje);
+    $('periodoRotulo').textContent = st.modo === 'semana' ? (estaSemana ? 'Esta semana' : 'Semana') : nomeMes(st.mes);
+    $('periodoRotulo').classList.toggle('generico', st.modo === 'semana');
+    $('btnPeriodo').setAttribute('data-modo', st.modo);
+    $('periodoFaixa').textContent = SR.faixa(p.de, p.ate);
+    [].forEach.call($('modoVista').querySelectorAll('.modo'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-modo') === st.modo)); });
+    $('btnAnterior').setAttribute('aria-label', st.modo === 'semana' ? 'Semana anterior' : 'Mês anterior');
+    $('btnProximo').setAttribute('aria-label', st.modo === 'semana' ? 'Próxima semana' : 'Próximo mês');
+  }
+
+  // ── carga ────────────────────────────────────────────────────────────────
+  function esqueleto() {
+    var lista = limpar($('homeLista'));
+    for (var i = 0; i < 6; i++) {
+      lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:' + (34 + (i * 13) % 30) + '%' }), h('div', { class: 'barra-esq', style: 'width:' + (18 + (i * 7) % 20) + '%' })]));
+    }
+  }
+
+  function carregar() {
+    renderPeriodo();
+    if (!SR.cfg || !SR.cfg.pronto) return;
+    var p = periodo(), minha = ++st.carga, lista = $('homeLista');
+    if (st.dados) lista.classList.add('atualizando'); else esqueleto();
+    lista.classList.add('em-carga');
+    lista.setAttribute('aria-busy', 'true');
+    SR.chamar('consultarSemanas', [p.de, p.ate]).then(function (d) {
+      if (minha !== st.carga) return;
+      st.dados = d;
+      lista.classList.remove('em-carga', 'atualizando');
+      lista.setAttribute('aria-busy', 'false');
+      render();
+    }).catch(function (e) {
+      if (minha !== st.carga) return;
+      st.dados = null;
+      lista.classList.remove('em-carga', 'atualizando');
+      lista.setAttribute('aria-busy', 'false');
+      limpar($('homeIndicadores')); limpar($('homeResumo'));
+      limpar(lista).appendChild(h('div', { class: 'estado' }, [
+        h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)),
+        h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', carregar))
+      ]));
+    });
+  }
+
+  // ── render ───────────────────────────────────────────────────────────────
+  function casaBusca(g) {
+    if (!st.busca) return true;
+    return SR.normalizar([g.apelido, g.placas.join(' '), g.motoristas.join(' '), g.tipo].join(' ')).indexOf(SR.normalizar(st.busca)) >= 0;
+  }
+
+  function indicador(rotulo, valor, detalhe, classe) {
+    return h('div', { class: 'indicador ' + (classe || '') }, [h('span', {}, rotulo), h('strong', {}, valor), detalhe ? h('small', {}, detalhe) : null]);
+  }
+
+  function situacao(g) {
+    if (!g.qtd) return SR.selo('neutro', 'Sem manifesto');
+    if (g.abertos) return SR.selo('aviso', g.abertos + ' em aberto');
+    if (g.cancelados === g.qtd) return SR.selo('neutro', 'Cancelado');
+    return SR.selo('ok', g.qtd === 1 ? 'Baixado' : 'Todos baixados');
+  }
+
+  function renderIndicadores(semanas) {
+    var total = 0, qtd = 0, abertos = 0, com = {}, ativos = {};
+    semanas.forEach(function (s) {
+      total += s.total; qtd += s.qtd; abertos += s.abertos;
+      s.linhas.forEach(function (g) { ativos[g.chave] = true; if (g.qtd) com[g.chave] = true; });
+    });
+    var box = limpar($('homeIndicadores'));
+    box.appendChild(indicador(st.modo === 'semana' ? 'Total da semana' : 'Total do mês', SR.moeda(total), SR.cfg.campoValor + ', sem os cancelados', 'destaque'));
+    box.appendChild(indicador('Manifestos', SR.inteiro(qtd), st.modo === 'mes' ? SR.plural(semanas.length, 'semana', 'semanas') : ''));
+    box.appendChild(indicador('Terceiros com manifesto', SR.inteiro(Object.keys(com).length), 'de ' + Object.keys(ativos).length + ' na lista'));
+    box.appendChild(indicador('Em aberto', SR.inteiro(abertos), abertos ? 'ainda não baixados: o valor pode mudar' : 'tudo baixado', abertos ? 'aviso' : 'ok'));
+  }
+
+  function render() {
+    var d = st.dados, aviso = limpar($('homeAviso'));
+    if (!d) return;
+    $('homeIndicadores').classList.toggle('oculto', !d.totalBase);
+    renderIndicadores(d.semanas);
+
+    var semManifesto = !d.semanas.some(function (s) { return s.qtd > 0; });
+    if (!d.totalBase) {
+      limpar($('homeResumo'));
+      limpar($('homeLista')).appendChild(h('div', { class: 'estado' }, [
+        h('div', { class: 'estado-icone' }, svg(ICONE_ENVIO)),
+        h('h2', {}, 'Nenhum manifesto importado ainda'),
+        h('p', {}, 'Exporte a "Relação manifestos" do Santri e importe aqui. Os totais por semana aparecem nesta tela.'),
+        h('div', { class: 'estado-acoes' }, SR.botao('Importar relatório', 'primario', function () { SR.irPara('importar'); }))
+      ]));
+      return;
+    }
+    if (semManifesto && d.ultimaSemana) {
+      aviso.appendChild(h('div', { class: 'msg aviso' }, [
+        'Não há manifestos importados neste período. ',
+        h('button', { type: 'button', class: 'link', onclick: function () { irParaSemana(d.ultimaSemana); } }, 'Ir para a última semana com manifestos (' + SR.faixa(d.ultimaSemana, SR.somarDias(d.ultimaSemana, 6)) + ')')
+      ]));
+    }
+    if (st.modo === 'semana') renderSemana(d.semanas[0]); else renderMes(d.semanas);
+  }
+
+  function renderSemana(s) {
+    var linhas = s.linhas.filter(casaBusca);
+    limpar($('homeResumo')).appendChild(h('span', {}, [
+      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), st.busca ? ' na busca' : '', ' · base lida em ' + st.dados.lidoEm
+    ]));
+    var lista = limpar($('homeLista'));
+    if (!linhas.length) {
+      lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nada encontrado'), h('p', {}, 'Nenhum terceiro combina com "' + st.busca + '" nesta semana.')]));
+      return;
+    }
+    lista.appendChild(h('div', { class: 'lin-cab' }, [
+      h('span', {}, 'Terceiro'), h('span', {}, 'Placa'), h('span', {}, 'Tipo'), h('span', { class: 'dir' }, 'Manifestos'), h('span', {}, 'Situação'), h('span', { class: 'dir' }, 'Valor'), h('span', {})
+    ]));
+    var total = 0;
+    linhas.forEach(function (g) {
+      total += g.valor;
+      var sub = g.motoristas.join(' · ') || (g.cadastrado ? '' : 'Fora do cadastro');
+      var valor = g.qtd ? SR.moeda(g.valor) : '—';
+      // No computador valem as colunas do cabeçalho (.lin-cel); no celular, o valor ao lado do nome e a linha de resumo.
+      lista.appendChild(h('button', {
+        type: 'button', class: 'lin' + (g.qtd ? '' : ' sem-manifesto'), 'aria-disabled': g.qtd ? null : 'true',
+        onclick: g.qtd ? function () { abrirDetalhe(g, s); } : null
+      }, [
+        h('span', { class: 'lin-nome' }, [h('b', {}, g.apelido), sub ? h('span', {}, sub) : null]),
+        h('span', { class: 'lin-valor num so-celular' }, valor),
+        h('span', { class: 'lin-meta' }, [h('span', {}, [g.placas.join(' / ') || 'sem placa', g.tipo ? ' · ' + g.tipo : '', g.qtd ? ' · ' + SR.plural(g.qtd, 'manifesto', 'manifestos') : '']), situacao(g)]),
+        h('span', { class: 'lin-cel num' }, g.placas.join(' / ') || '—'),
+        h('span', { class: 'lin-cel' }, g.tipo || '—'),
+        h('span', { class: 'lin-cel dir num' }, g.qtd ? SR.inteiro(g.qtd) : '—'),
+        h('span', { class: 'lin-cel' }, situacao(g)),
+        h('span', { class: 'lin-cel lin-valor num' }, valor),
+        g.qtd ? svg(SETA) : h('span', { class: 'lin-cel' })
+      ]));
+    });
+    lista.appendChild(h('div', { class: 'lin-total' }, [h('span', {}, st.busca ? 'Total dos terceiros na busca' : 'Total da semana'), h('span', { class: 'num', style: 'color: var(--texto); font-weight: 700; font-size: var(--fs-base)' }, SR.moeda(total))]));
+  }
+
+  function renderMes(semanas) {
+    var grupos = {}, ordem = [];
+    semanas.forEach(function (s, i) {
+      s.linhas.forEach(function (g) {
+        if (!grupos[g.chave]) { grupos[g.chave] = { g: g, cels: [], total: 0, qtd: 0 }; ordem.push(g.chave); }
+        var x = grupos[g.chave];
+        x.cels[i] = g; x.total += g.valor; x.qtd += g.qtd;
+        g.placas.forEach(function (p) { if (x.g.placas.indexOf(p) < 0) x.g.placas.push(p); });
+      });
+    });
+    var linhas = ordem.map(function (k) { return grupos[k]; }).filter(function (x) { return casaBusca(x.g); })
+      .sort(function (a, b) { return a.g.ordem - b.g.ordem || a.g.apelido.localeCompare(b.g.apelido); });
+    limpar($('homeResumo')).appendChild(h('span', {}, [
+      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), ' · ' + SR.plural(semanas.length, 'semana começa', 'semanas começam') + ' em ' + nomeMes(st.mes) + ' · base lida em ' + st.dados.lidoEm
+    ]));
+    var lista = limpar($('homeLista'));
+    if (!linhas.length) {
+      lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nada encontrado'), h('p', {}, 'Nenhum terceiro combina com "' + st.busca + '" neste mês.')]));
+      return;
+    }
+    var totais = semanas.map(function () { return 0; }), geral = 0;
+    var corpo = linhas.map(function (x) {
+      geral += x.total;
+      return h('tr', {}, [
+        h('td', {}, [h('b', { style: 'font-weight:600' }, x.g.apelido), h('small', {}, (x.g.placas.join(' / ') || 'sem placa') + (x.g.tipo ? ' · ' + x.g.tipo : ''))]),
+      ].concat(semanas.map(function (s, i) {
+        var g = x.cels[i];
+        if (!g || !g.qtd) return h('td', { class: 'dir nada' }, '—');
+        totais[i] += g.valor;
+        return h('td', { class: 'dir' }, h('button', {
+          type: 'button', class: 'cel' + (g.abertos ? ' aberto' : ''), title: SR.plural(g.qtd, 'manifesto', 'manifestos') + (g.abertos ? ' · ' + g.abertos + ' em aberto' : ''),
+          onclick: function () { abrirDetalhe(g, s); }
+        }, SR.moeda(g.valor)));
+      })).concat([h('td', { class: 'dir', style: 'font-weight:700' }, x.qtd ? SR.moeda(x.total) : '—')]));
+    });
+    var tabela = h('table', { class: 'matriz' }, [
+      h('thead', {}, h('tr', {}, [h('th', {}, 'Terceiro')].concat(semanas.map(function (s, i) {
+        return h('th', { class: 'dir' }, ['Semana ' + (i + 1), h('small', {}, SR.faixa(s.inicio, s.fim))]);
+      })).concat([h('th', { class: 'dir' }, 'Total')]))),
+      h('tbody', {}, corpo),
+      h('tfoot', {}, h('tr', {}, [h('td', {}, st.busca ? 'Total na busca' : 'Total')].concat(totais.map(function (t) { return h('td', { class: 'dir' }, SR.moeda(t)); })).concat([h('td', { class: 'dir' }, SR.moeda(geral))])))
+    ]);
+    lista.appendChild(h('div', { class: 'tabela-larga' }, tabela));
+  }
+
+  // ── detalhe: manifestos do terceiro na semana ───────────────────────────
+  function tomStatus(status) {
+    var n = SR.normalizar(status);
+    return n === 'BAIXADO' ? 'ok' : n === 'CANCELADO' ? 'neutro' : 'aviso';
+  }
+
+  function abrirDetalhe(g, s) {
+    var dado = function (rotulo, valor, largo) { return h('div', { class: largo ? 'largo' : '' }, [h('dt', {}, rotulo), h('dd', {}, valor || '—')]); };
+    var manifestos = g.manifestos.map(function (m) {
+      var origem = 'Importado em ' + (m.importadoEm || '?') + ' · ' + (m.arquivo || 'arquivo não informado') + ', linha ' + (m.linhaArquivo || '?') + ' · ' + (m.importacao || '');
+      if (m.atualizadoEm) origem += ' · atualizado em ' + m.atualizadoEm + ' (' + m.ultimaImportacao + ')';
+      return h('div', { class: 'man' }, [
+        h('div', { class: 'man-topo' }, [h('span', { class: 'man-numero' }, 'Manifesto ' + m.manifesto), SR.selo(tomStatus(m.status), m.status || 'Sem status'), h('span', { class: 'man-valor' }, SR.moeda(m.valor))]),
+        h('div', { class: 'man-linha' }, [
+          h('span', {}, 'Cadastro ' + (m.cadastro || '—')), m.baixa ? h('span', {}, 'Baixa ' + m.baixa) : null, h('span', {}, m.veiculo || 'sem placa'),
+          m.entregas != null ? h('span', {}, SR.plural(m.entregas, 'entrega', 'entregas') + (m.enderecos != null ? ' em ' + SR.plural(m.enderecos, 'endereço', 'endereços') : '')) : null,
+          h('span', {}, m.motorista || 'sem motorista'), h('span', {}, m.empresa || '')
+        ]),
+        h('div', { class: 'man-origem' }, origem)
+      ]);
+    });
+    SR.abrirPainel(g.apelido, 'Semana de ' + SR.faixa(s.inicio, s.fim), [
+      h('div', { class: 'painel-total' }, [h('span', {}, SR.cfg.campoValor + ' · ' + SR.plural(g.qtd, 'manifesto', 'manifestos')), h('strong', {}, SR.moeda(g.valor))]),
+      g.abertos ? SR.msg('aviso', SR.plural(g.abertos, 'manifesto ainda não foi baixado', 'manifestos ainda não foram baixados') + '. O total pode mudar: importe o relatório de novo depois da baixa.') : null,
+      g.semValor && !g.abertos ? SR.msg('aviso', SR.plural(g.semValor, 'manifesto baixado está', 'manifestos baixados estão') + ' sem ' + SR.cfg.campoValor + '.') : null,
+      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Terceiro'), h('dl', { class: 'dados' }, [
+        dado('Placa(s) na semana', g.placas.join(' / ')), dado('Tipo de veículo', g.tipo),
+        dado('Motorista no Santri', g.motoristas.join(' · '), true),
+        dado('Cadastro', g.cadastrado ? 'Na aba APP_TERCEIROS' : 'Fora do cadastro de terceiros', true)
+      ])]),
+      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Manifestos e origem')].concat(manifestos))
+    ]);
+  }
+
+  // ── navegação entre períodos ─────────────────────────────────────────────
+  function irParaSemana(inicio) {
+    st.modo = 'semana'; st.inicio = SR.segunda(inicio); st.dados = null;
+    SR.irPara('home');
+    carregar();
+  }
+  function mover(passo) {
+    if (st.modo === 'semana') st.inicio = SR.somarDias(st.inicio, 7 * passo); else st.mes = mesVizinho(st.mes, passo);
+    carregar();
+  }
+  function fecharPop() { $('popPeriodo').classList.add('oculto'); $('btnPeriodo').setAttribute('aria-expanded', 'false'); }
+
+  $('btnAnterior').addEventListener('click', function () { mover(-1); });
+  $('btnProximo').addEventListener('click', function () { mover(1); });
+  $('btnPeriodo').addEventListener('click', function () {
+    var abre = $('popPeriodo').classList.contains('oculto');
+    $('popPeriodo').classList.toggle('oculto', !abre);
+    $('btnPeriodo').setAttribute('aria-expanded', String(abre));
+    if (abre) {
+      $('dataSemana').value = st.modo === 'semana' ? st.inicio : st.mes + '-01';
+      $('atalhoUltima').disabled = !(st.dados && st.dados.ultimaSemana);
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    if (!$('popPeriodo').classList.contains('oculto') && !ev.target.closest('.periodo-wrap')) fecharPop();
+  });
+  [].forEach.call($('popPeriodo').querySelectorAll('.atalho'), function (b) {
+    b.addEventListener('click', function () {
+      var a = b.getAttribute('data-atalho'), atual = SR.segunda(st.hoje);
+      fecharPop();
+      irParaSemana(a === 'atual' ? atual : a === 'anterior' ? SR.somarDias(atual, -7) : st.dados.ultimaSemana);
+    });
+  });
+  $('btnFecharPeriodo').addEventListener('click', fecharPop);
+  $('btnAplicarPeriodo').addEventListener('click', function () {
+    var v = $('dataSemana').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { SR.toast('Escolha uma data.'); return; }
+    fecharPop();
+    if (st.modo === 'mes') { st.mes = v.slice(0, 7); carregar(); } else irParaSemana(v);
+  });
+  $('modoVista').addEventListener('click', function (ev) {
+    var b = ev.target.closest('.modo');
+    if (!b || b.getAttribute('data-modo') === st.modo) return;
+    if (st.modo === 'semana') { st.modo = 'mes'; st.mes = st.inicio.slice(0, 7); }
+    else {
+      st.modo = 'semana';
+      var atual = SR.segunda(st.hoje);
+      st.inicio = atual.slice(0, 7) === st.mes ? atual : segundasDoMes(st.mes)[0];
+    }
+    st.dados = null;
+    carregar();
+  });
+  $('buscaHome').addEventListener('input', function (ev) { st.busca = ev.target.value.trim(); if (st.dados) render(); });
+
+  window.SRHome = {
+    iniciar: function (cfg) {
+      st.hoje = cfg.hoje; st.inicio = SR.segunda(cfg.hoje); st.mes = st.inicio.slice(0, 7);
+      if (!cfg.pronto) {
+        renderPeriodo();
+        limpar($('homeAviso')).appendChild(SR.msg('erro', 'As abas do sistema ainda não existem nesta planilha. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
+        return;
+      }
+      carregar();
+    },
+    irParaSemana: irParaSemana,
+    recarregar: function () { st.dados = null; carregar(); }
+  };
+})();
+</script>

@@ -1,0 +1,144 @@
+<script>
+(function () {
+  'use strict';
+  var $ = SR.$, h = SR.h, limpar = SR.limpar;
+  var st = { dados: null };
+
+  var ROTULO = {
+    CONFERE: ['ok', 'Confere'], CONFERE_NA_EMISSAO: ['ok', 'Confere na emissão'], INCONCLUSIVO: ['aviso', 'Inconclusivo'],
+    NF_MAIOR: ['erro', 'NF maior'], NF_MENOR: ['aviso', 'NF menor'], SEM_MANIFESTOS: ['erro', 'Sem manifestos']
+  };
+  function seloStatus(c) { var r = ROTULO[c.status] || ['neutro', c.status]; return SR.selo(r[0], r[1]); }
+  function tomMsg(c) { return (ROTULO[c.status] || ['neutro'])[0] === 'ok' ? 'ok' : (ROTULO[c.status] || ['aviso'])[0] === 'erro' ? 'erro' : 'aviso'; }
+  function difTexto(c) { return c.diferenca === 0 ? SR.moeda(0) : (c.diferenca > 0 ? '+' : '−') + SR.moeda(Math.abs(c.diferenca)).replace('-', ''); }
+
+  /** Resultado da conferência: números, veredito, avisos, dias e manifestos. */
+  function blocoConferencia(n, c, avisosNota) {
+    var dia = function (iso) { return SR.dataBr(iso).slice(0, 5); };
+    return [
+      h('div', { class: 'painel-total' }, [h('span', {}, 'NF ' + n.numero + ' · ' + SR.moeda(n.valor)), h('strong', {}, seloStatus(c))]),
+      SR.msg(tomMsg(c), c.resumo),
+      h('div', { class: 'indicadores', style: 'grid-template-columns: repeat(2, minmax(0, 1fr))' }, [
+        h('div', { class: 'indicador' }, [h('span', {}, 'Valor da NF'), h('strong', {}, SR.moeda(n.valor))]),
+        h('div', { class: 'indicador' }, [h('span', {}, 'Soma dos manifestos'), h('strong', {}, SR.moeda(c.total)), h('small', {}, SR.plural(c.qtd, 'manifesto', 'manifestos') + (c.cancelados ? ' · ' + c.cancelados + ' cancelado(s) fora' : ''))]),
+        h('div', { class: 'indicador ' + (c.diferenca === 0 ? 'ok' : 'aviso') }, [h('span', {}, 'Diferença (NF − manifestos)'), h('strong', {}, difTexto(c))]),
+        c.depoisDaEmissao ? h('div', { class: 'indicador' }, [h('span', {}, 'Baixado até a emissão'), h('strong', {}, SR.moeda(c.totalNaEmissao)), h('small', {}, SR.moeda(c.valorDepoisDaEmissao) + ' baixado depois')]) : null
+      ]),
+      (avisosNota || []).concat(c.avisos || []).length ? SR.msg('aviso', 'Atenção', (avisosNota || []).concat(c.avisos || [])) : null,
+      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Período da nota'), h('dl', { class: 'dados' }, [
+        h('div', {}, [h('dt', {}, 'Semana'), h('dd', {}, SR.faixa(n.inicio, n.fim))]),
+        h('div', {}, [h('dt', {}, 'Emissão'), h('dd', {}, n.emissao || '—')]),
+        h('div', { class: 'largo' }, [h('dt', {}, 'Manifestos por dia'), h('dd', {}, c.porDia.length ? c.porDia.map(function (p) { return dia(p.dia) + ': ' + p.qtd + ' (' + SR.moeda(p.valor) + ')'; }).join(' · ') : 'nenhum')])
+      ])]),
+      c.manifestos.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Manifestos considerados')].concat(c.manifestos.map(function (m) {
+        return h('div', { class: 'man' }, [
+          h('div', { class: 'man-topo' }, [
+            h('span', { class: 'man-numero' }, 'Manifesto ' + m.manifesto),
+            SR.selo(m.status === 'Baixado' ? 'ok' : m.status === 'Cancelado' ? 'neutro' : 'aviso', m.status || 'Sem status'),
+            h('span', { class: 'man-valor' }, m.conta ? SR.moeda(m.valor) : 'não conta')
+          ]),
+          h('div', { class: 'man-linha' }, [h('span', {}, 'Cadastro ' + (m.cadastro || '—')), m.baixa ? h('span', {}, 'Baixa ' + m.baixa) : null, m.veiculo ? h('span', {}, m.veiculo) : null,
+            m.depoisDaEmissao ? SR.selo('aviso', 'Baixado depois da NF') : null])
+        ]);
+      }))) : null
+    ];
+  }
+
+  // ── lista ────────────────────────────────────────────────────────────────
+  function carregar() {
+    var lista = limpar($('notasLista')); limpar($('notasAviso'));
+    if (!SR.cfg) return; // ainda abrindo: o App chama de novo quando a configuração chegar
+    if (!SR.cfg.pronto) { lista.appendChild(SR.msg('erro', 'As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.')); return; }
+    lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
+    SR.chamar('listarNotas', []).then(function (d) {
+      st.dados = d;
+      limpar(lista);
+      if (!d.pronto) {
+        $('btnNovaNota').disabled = true;
+        lista.appendChild(SR.msg('aviso', 'A aba APP_NOTAS ainda não existe. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
+        return;
+      }
+      $('btnNovaNota').disabled = false;
+      if (!d.notas.length) {
+        lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nenhuma nota registrada'), h('p', {}, 'Registre a NF do terceiro (número, emissão, valor e a semana que ela cobre) para conferir com os manifestos.'),
+          h('div', { class: 'estado-acoes' }, SR.botao('Registrar NF', 'primario', abrirFormulario))]));
+        return;
+      }
+      d.notas.forEach(function (n) {
+        var c = n.conferencia;
+        var abrir = function () { SR.abrirPainel(n.terceiro, 'NF ' + n.numero + ' · semana de ' + SR.faixa(n.inicio, n.fim), blocoConferencia(n, c, [])); };
+        lista.appendChild(h('div', { class: 'hist', style: 'cursor:pointer', tabindex: '0', role: 'button', onclick: abrir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } }, [
+          h('div', { class: 'hist-topo' }, [h('b', {}, n.terceiro + ' · NF ' + n.numero), h('span', {}, 'emitida em ' + String(n.emissao).slice(0, 16))]),
+          h('div', { class: 'hist-meta' }, 'Semana ' + SR.faixa(n.inicio, n.fim) + ' · NF ' + SR.moeda(n.valor) + ' · manifestos ' + SR.moeda(c.total) + (c.diferenca ? ' · diferença ' + difTexto(c) : '')),
+          h('div', { class: 'hist-num' }, [seloStatus(c), c.abertos ? SR.selo('aviso', c.abertos + ' em aberto') : null, c.diasSemCobertura.length && c.status !== 'INCONCLUSIVO' ? SR.selo('aviso', 'base incompleta') : null]),
+          h('div', { class: 'hist-meta' }, c.resumo)
+        ]));
+      });
+    }).catch(function (e) {
+      limpar(lista).appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)), h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', carregar))]));
+    });
+  }
+
+  // ── formulário ───────────────────────────────────────────────────────────
+  function campo(rotulo, el, dica) { return h('label', {}, [rotulo, el, dica ? h('small', { style: 'color: var(--texto-3); font-weight: 400' }, dica) : null]); }
+
+  function abrirFormulario() {
+    var d = st.dados;
+    if (!d || !d.pronto) return;
+    var sel = h('select', { id: 'nfTerceiro' }, [h('option', { value: '' }, 'Escolha…')].concat(d.terceiros.map(function (t) { return h('option', { value: t.apelido }, t.apelido + (t.placas ? ' · ' + t.placas : '')); })));
+    var f = {
+      terceiro: sel,
+      numero: h('input', { type: 'text', id: 'nfNumero', inputmode: 'numeric', placeholder: 'ex.: 13' }),
+      dia: h('input', { type: 'date', id: 'nfDia' }),
+      hora: h('input', { type: 'text', id: 'nfHora', placeholder: 'hh:mm (opcional)', inputmode: 'numeric', maxlength: '8' }),
+      valor: h('input', { type: 'text', id: 'nfValor', inputmode: 'decimal', placeholder: '0,00' }),
+      inicio: h('input', { type: 'date', id: 'nfInicio' }),
+      fim: h('input', { type: 'date', id: 'nfFim' }),
+      arquivo: h('input', { type: 'text', id: 'nfArquivo', placeholder: 'ex.: NF 13 10-11-2026.pdf' }),
+      obs: h('input', { type: 'text', id: 'nfObs', placeholder: 'opcional' })
+    };
+    var saida = h('div', { id: 'nfSaida' });
+    var lerForm = function () {
+      var hora = f.hora.value.trim();
+      return {
+        terceiro: f.terceiro.value, numero: f.numero.value, emissao: f.dia.value ? f.dia.value + (hora ? ' ' + (/^\d{1,2}:\d{2}$/.test(hora) ? hora + ':00' : hora) : '') : '',
+        valor: f.valor.value, inicio: f.inicio.value, fim: f.fim.value, arquivo: f.arquivo.value, obs: f.obs.value
+      };
+    };
+    var conferir = h('button', { type: 'button', class: 'btn leve' }, 'Conferir');
+    var salvar = h('button', { type: 'button', class: 'btn primario' }, 'Registrar NF');
+    var mostrar = function (r, gravada) {
+      limpar(saida);
+      if (r.erros && r.erros.length) saida.appendChild(SR.msg('erro', 'Corrija antes de registrar', r.erros));
+      if (r.conferencia) blocoConferencia(r.n, r.conferencia, r.avisos).forEach(function (el) { if (el) saida.appendChild(el); });
+      else if (r.avisos && r.avisos.length) saida.appendChild(SR.msg('aviso', 'Atenção', r.avisos));
+      if (gravada) saida.insertBefore(SR.msg('ok', 'NF registrada.'), saida.firstChild);
+    };
+    conferir.addEventListener('click', function () {
+      SR.chamar('previaNota', [lerForm()], 'Conferindo…').then(function (r) { mostrar(r, false); }).catch(function (e) { limpar(saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
+    });
+    salvar.addEventListener('click', function () {
+      salvar.disabled = true;
+      SR.chamar('salvarNota', [lerForm()], 'Registrando…').then(function (r) {
+        mostrar(r, true); SR.toast('NF registrada.'); carregar();
+      }).catch(function (e) { salvar.disabled = false; limpar(saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
+    });
+    SR.abrirPainel('Registrar NF', 'A conferência usa o período e o valor informados aqui', [
+      h('div', { class: 'grade', style: 'grid-template-columns: repeat(2, minmax(0, 1fr))' }, [
+        campo('Terceiro', f.terceiro), campo('Número da NF', f.numero),
+        campo('Data de emissão', f.dia), campo('Hora de emissão', f.hora, 'Com a hora, um manifesto baixado depois da emissão fica de fora da conferência.'),
+        campo('Valor da NF (R$)', f.valor),
+        campo('Período: início', f.inicio, 'Em branco = semana anterior à emissão (segunda a domingo).'), campo('Período: fim', f.fim),
+        campo('Arquivo da NF', f.arquivo), campo('Observação', f.obs)
+      ]),
+      h('div', { style: 'display:flex; gap: var(--e-3); justify-content: flex-end; margin: var(--e-4) 0' }, [conferir, salvar]),
+      saida
+    ]);
+    f.terceiro.focus();
+  }
+
+  $('btnNovaNota').addEventListener('click', abrirFormulario);
+  SR.aoEntrar.notas = carregar;
+  window.SRNotas = { recarregar: carregar };
+})();
+</script>

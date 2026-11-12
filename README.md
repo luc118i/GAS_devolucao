@@ -1,0 +1,173 @@
+# Controle de terceirizados — Web App (Google Apps Script)
+
+Substitui a digitação da planilha *[SR] Controle tercerizados*: importa a **Relação manifestos** do Santri,
+guarda um manifesto por linha e calcula o total de cada terceiro por semana, que hoje é digitado à mão
+em "Semana N / Valor" nas abas mensais.
+
+**Fase 1 (esta versão):** importação, validação, prévia, gravação e consulta por semana e por mês.
+**Fase 2 (primeira parte):** registro da NF do terceiro e conferência contra os manifestos da semana que ela cobre
+(tela **Notas fiscais**, aba `APP_NOTAS`). Veja a seção "Fase 2" abaixo.
+
+## Regras confirmadas
+
+| Regra | Como ficou |
+|---|---|
+| Valor do manifesto | Coluna **Adicional manual** do relatório (`CONFIG.CAMPO_VALOR`). |
+| Valor da semana | Soma do Adicional manual dos manifestos **não cancelados** do terceiro na semana. |
+| Semana | **Segunda a domingo**, pela **Data de cadastro** do manifesto. |
+| Onde grava | Só nas abas novas `APP_*`. As abas mensais e as demais não são tocadas. |
+| Terceiro do manifesto | Pela **placa** (coluna Veículo); sem placa cadastrada, pelo código do motorista no Santri. |
+
+## Fluxo da importação
+
+1. **Arquivo:** arraste a Relação manifestos em `.ods` ou `.xlsx` (o `.xls` antigo não é aceito).
+2. **Conferência:** nada é gravado ainda. A tela mostra:
+   - cada linha como **Novo**, **Atualiza** (com o que mudou, campo a campo), **Sem alteração** ou **Erro**;
+   - se a quantidade e a soma do Adicional manual batem com o **Total geral** do próprio relatório;
+   - os totais por semana e por terceiro que o arquivo produz;
+   - terceiros que entrarão no cadastro e códigos do Santri reconhecidos pela placa.
+3. **Confirmar:** grava os novos, atualiza os que mudaram e registra a importação.
+
+### O que recusa uma linha (erro)
+- Data de cadastro vazia ou inválida (sem ela não há semana).
+- Adicional manual que não é número.
+- Manifesto repetido dentro do mesmo arquivo (a segunda ocorrência).
+
+### O que só avisa
+- Manifesto ainda não baixado (o valor pode mudar: importe de novo depois da baixa).
+- Manifesto cancelado (não entra no total).
+- Baixado sem Adicional manual, valor negativo, sem placa, sem motorista.
+- Valor de manifesto já baixado que mudou em relação ao que estava gravado.
+- Motorista diferente do cadastrado para a placa, ou placa fora do cadastro.
+- Linhas do arquivo que não são manifestos, colunas que não vieram, datas fora do período filtrado.
+
+### Duplicidade
+- A chave é **código da empresa + número do manifesto** (ex.: `1-174891`).
+- Importar o mesmo arquivo de novo não duplica: tudo aparece como "Sem alteração" e nada é gravado.
+- Clique repetido em Confirmar não grava duas vezes (identificador do envio, 6 h).
+- A gravação roda sob trava e relê o arquivo. Se a base mudou desde a prévia, nada é gravado.
+- Se a gravação falhar no meio, importe o mesmo arquivo de novo: entra só o que faltou.
+
+### Rastreio
+Cada linha da `APP_MANIFESTOS` guarda a importação, o arquivo, a **linha no arquivo** e a data. Na tela,
+o detalhe do terceiro mostra essa origem em cada manifesto. Alterações ficam na `LOG_APP` com antes e depois.
+
+## Abas criadas pelo `setup`
+
+| Aba | Conteúdo |
+|---|---|
+| `APP_MANIFESTOS` | Um manifesto por linha: as 33 colunas do Santri, chave, código e nome do motorista, semana e rastreio. |
+| `APP_TERCEIROS` | Terceiro, Placa(s), Tipo de veículo, Cód. Santri, Nome no Santri, Ativo, Origem. Editável à mão. |
+| `APP_IMPORTACOES` | Uma linha por arquivo gravado: quem, quando, filtros do relatório, contagens e assinatura do arquivo. |
+| `LOG_APP` (oculta) | Importações, alterações de manifesto, linhas recusadas e erros com código. |
+
+O cadastro de terceiros nasce da aba mensal mais recente (Motorista, Placa, Tipo de veículo). O código do
+Santri é preenchido na primeira importação em que a placa aparece. Placas e códigos aceitam vários valores
+separados por `/`. Para tirar um terceiro da lista sem apagar, escreva `Não` em **Ativo**.
+
+## Telas
+
+- **Manifestos por semana:** navegação por semana, total, manifestos, terceiros e em aberto. Uma linha por
+  terceiro do cadastro, inclusive os sem manifesto. Clicar abre os manifestos e a origem de cada um.
+- **Mês:** terceiros × semanas que começam no mês, no formato da aba mensal, com totais.
+- **Importar relatório:** envio, conferência e confirmação.
+- **Importações:** histórico dos arquivos gravados.
+
+O visual usa o design system de *[SR] Devoluções - Logística* (`Estilo.html`, `Logo.html`). As regras próprias
+deste app ficam no fim do `Estilo.html`.
+
+## Arquivos
+
+| Arquivo | Conteúdo |
+|---|---|
+| `Config.js` | Abas, colunas do relatório (`CAMPOS`), colunas de controle, limites. |
+| `Util.js` | Funções puras: números, datas, semana, placas, cabeçalhos. |
+| `Leitura.js` | Leitura do `.ods` e do `.xlsx` e interpretação do relatório (puro). |
+| `Regras.js` | Validação, duplicidade, vínculo com o cadastro, comparação com a base, totais por semana (puro). |
+| `Planilha.js` | Único arquivo que lê e grava as abas `APP_*`, além da `LOG_APP`. |
+| `Api.js` | `doGet` e as funções chamadas pela tela. |
+| `Setup.js` | `setup`: cria as abas e semeia o cadastro. |
+| `Testes.js` | `testarRegras()`. |
+| `Index.html`, `App.html`, `Home.html`, `Importar.html` | Estrutura, utilitários e navegação, tela inicial, importação e histórico. |
+| `tests/` | Testes e prévia local em Node. Não vão para o Apps Script. |
+
+## Instalação
+
+1. Na planilha *[SR] Controle tercerizados* do Google: *Extensões → Apps Script*.
+2. Publique o código. Com o [clasp](https://github.com/google/clasp), crie o `.clasp.json` com o ID do script
+   (*Configurações do projeto → ID do script*) e rode:
+
+```bash
+clasp push
+```
+
+   Ou copie cada `.js` (como `.gs`) e `.html` para o editor, com os mesmos nomes, e substitua o `appsscript.json`.
+3. No editor, rode **`setup`** e autorize o acesso à planilha.
+4. Rode **`testarRegras`**: precisa terminar com "82/82 testes OK".
+5. *Implantar → Nova implantação → App da Web*: executar como **Eu**, acesso **qualquer pessoa em soreparos.com.br**.
+
+Para testar sem sujar a planilha real, faça numa **cópia**: defina a propriedade de script `PLANILHA_ID` com o ID
+da cópia e remova depois.
+
+## Testes no computador
+
+```bash
+node tests/rodar.js
+```
+
+Com um arquivo, importa de ponta a ponta numa base em memória (nada é gravado em planilha):
+
+```bash
+node tests/rodar.js "C:\Users\Só Reparos\Downloads\Relação de manifestos - 10-11-2026.ods"
+```
+
+Prévia da tela em `http://localhost:8765`, com o cadastro lido do `.xlsx` da planilha de controle:
+
+```bash
+node tests/previa.js --controle "C:\Users\Só Reparos\Downloads\[SR] Controle tercerizados.xlsx"
+```
+
+## Manutenção
+
+| Quero… | Onde |
+|---|---|
+| Trocar a coluna que vale como valor | `CONFIG.CAMPO_VALOR` em `Config.js`. |
+| O Santri renomeou uma coluna | `titulo` do campo em `CAMPOS`. Se faltar uma obrigatória, o app avisa qual e não lê nada. |
+| Corrigir nome, placa ou tipo de um terceiro | Aba `APP_TERCEIROS`. |
+| Investigar um erro | A tela mostra "(código xxxxxxxx)". Procure o código na `LOG_APP`. |
+
+## Fase 2: conferência da nota fiscal
+
+A NFS-e do terceiro **não traz período nem manifestos**: só número, emissão e valor. Por isso a nota é registrada
+com o **período que cobre** (segunda a domingo). Em branco, vale a semana anterior à emissão (é a rotina da planilha:
+a NF 13 do Carlão, emitida em 10/11/2026, cobre 02 a 08/11).
+
+**Como usar:** *Notas fiscais → Registrar NF* (terceiro, número, data e hora de emissão, valor, período, nome do PDF).
+*Conferir* mostra o resultado sem gravar; *Registrar NF* grava na `APP_NOTAS`. Quem já tinha a Fase 1 instalada
+precisa rodar `setup` de novo (só cria a aba que falta).
+
+**Regra:** NF × soma do Adicional manual dos manifestos não cancelados do terceiro cadastrados no período.
+
+| Resultado | Quando |
+|---|---|
+| Confere | NF = soma dos manifestos. |
+| Confere na emissão | NF = soma só do que estava baixado até a hora da emissão (o resto foi baixado depois e fica para a próxima NF). |
+| Inconclusivo | Diferença, mas algum dia do período não foi coberto por nenhum relatório importado (lido do filtro "Data de cadastro" de cada importação, e do filtro de motorista). Importe o período inteiro. |
+| NF maior / NF menor | Diferença com o período todo coberto. |
+| Sem manifestos | Há NF, mas nenhum manifesto do terceiro no período. |
+
+Também avisa: manifesto em aberto (o total pode mudar), baixado depois da emissão, período que não é uma semana,
+NF emitida antes do fim do período, **NF repetida** (recusada) e **período sobreposto** a outra NF do mesmo terceiro.
+
+Arquivos: `Notas.js` (regras puras), `Notas.html` (tela), `repoLerNotas_`/`repoGravarNota_` em `Planilha.js`,
+`listarNotas`/`previaNota`/`salvarNota` em `Api.js`.
+
+## Pontos em aberto para a Fase 2
+
+- Leitura automática do PDF (a NF vem escaneada, sem texto: exigiria OCR ou consulta pela chave de acesso).
+  Hoje a NF é digitada.
+- Semana pela data de cadastro ou pela de baixa: a conferência já mostra o que foi baixado depois da emissão.
+- Importar as NFs antigas (nomes `NF 39 06-01-2025.pdf` das abas de relatórios) para conferir o histórico.
+- A caixa de seleção das abas mensais (relatório entregue) ainda não tem equivalente no sistema.
+- A numeração "Semana 1…5" das abas mensais não segue uma regra fixa de calendário. O sistema mostra sempre
+  as datas da semana; vale conferir um mês já fechado contra a aba antes de aposentar a digitação.

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="theme-color" content="#FFFFFF">
+  <?!= incluir_('Estilo'); ?>
+</head>
+<body>
+  <a href="#conteudo" class="sr-only">Pular para o conteúdo</a>
+
+  <!-- Barra do app -->
+  <header class="app-bar">
+    <div class="app-bar-interno">
+      <button type="button" class="marca btn-reset" id="btnMarca" aria-label="Soreparos — ir para Manifestos por semana">
+        <img src="<?!= incluir_('Logo'); ?>" alt="Soreparos" width="104" height="20">
+        <span class="marca-divisor" aria-hidden="true"></span>
+        <span class="marca-nome"><?= CONFIG.NOME_APP ?></span>
+      </button>
+      <div class="app-bar-direita">
+        <span class="perfil" id="perfil" title="">
+          <span class="avatar" id="avatar" aria-hidden="true">·</span>
+          <span class="email" id="usuario"></span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <!-- ═══════════════ HOME — Manifestos por semana ═══════════════ -->
+    <div class="pagina" id="viewHome">
+      <div class="pagina-topo">
+        <div>
+          <h1>Manifestos por semana</h1>
+          <p id="homeSub">Total por terceiro, de segunda a domingo, pela data de cadastro do manifesto</p>
+        </div>
+        <div class="pagina-acoes">
+          <button type="button" class="btn leve" id="btnNotas">Notas fiscais</button>
+          <button type="button" class="btn leve" id="btnHistorico">Importações</button>
+          <button type="button" class="btn primario" id="btnImportar">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 13V3.5M6.5 7L10 3.5 13.5 7M4 13v2.5A1.5 1.5 0 005.5 17h9a1.5 1.5 0 001.5-1.5V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Importar relatório
+          </button>
+        </div>
+      </div>
+
+      <div id="homeAviso"></div>
+
+      <div class="filtros" role="search">
+        <div class="nav-semana">
+          <button type="button" class="btn-icone" id="btnAnterior" aria-label="Período anterior">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="periodo-wrap">
+            <button type="button" class="chip-periodo" id="btnPeriodo" aria-haspopup="dialog" aria-expanded="false" aria-controls="popPeriodo">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span class="rotulo" id="periodoRotulo">Semana</span>
+              <span class="faixa num" id="periodoFaixa"></span>
+              <svg class="seta" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 5l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="popover oculto" id="popPeriodo" role="dialog" aria-label="Escolher período">
+              <h3>Atalhos</h3>
+              <div class="atalhos">
+                <button type="button" class="atalho" data-atalho="atual">Esta semana</button>
+                <button type="button" class="atalho" data-atalho="anterior">Semana anterior</button>
+                <button type="button" class="atalho" data-atalho="ultima" id="atalhoUltima" style="grid-column: 1 / -1">Última semana com manifestos</button>
+              </div>
+              <h3>Ir para a semana do dia</h3>
+              <label class="sr-only" for="dataSemana">Data</label>
+              <input type="date" id="dataSemana">
+              <div class="popover-acoes">
+                <button type="button" class="btn leve" id="btnFecharPeriodo">Fechar</button>
+                <button type="button" class="btn primario" id="btnAplicarPeriodo">Aplicar</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn-icone" id="btnProximo" aria-label="Próximo período">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <div class="campo-busca">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input type="search" id="buscaHome" placeholder="Buscar terceiro, placa, motorista…" aria-label="Buscar nos terceiros do período">
+        </div>
+        <div class="modo-vista" id="modoVista" role="group" aria-label="Período exibido">
+          <button type="button" class="modo" data-modo="semana" aria-pressed="true">Semana</button>
+          <button type="button" class="modo" data-modo="mes" aria-pressed="false">Mês</button>
+        </div>
+      </div>
+
+      <div class="indicadores" id="homeIndicadores"></div>
+      <div class="resumo-lista" id="homeResumo" aria-live="polite"></div>
+      <div class="lista-ocorrencias" id="homeLista" aria-busy="false"></div>
+    </div>
+
+    <!-- ═══════════════ IMPORTAR RELATÓRIO ═══════════════ -->
+    <div class="pagina oculto" id="viewImportar">
+      <button type="button" class="voltar" id="btnVoltarImportar">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <div class="pagina-topo">
+        <div>
+          <h1>Importar relatório</h1>
+          <p>Envie a Relação de manifestos do Santri, confira a prévia e confirme.</p>
+        </div>
+      </div>
+
+      <section class="cartao" id="impEnvio" aria-labelledby="tImp1">
+        <h2 id="tImp1"><span class="passo">1</span> Arquivo do Santri</h2>
+        <div id="impZona" class="zona-fotos" tabindex="0" role="button" aria-label="Enviar relatório: arraste o arquivo ou clique para escolher">
+          <div><strong>Arraste o relatório para cá</strong> ou <span class="link">clique para escolher</span></div>
+          <div class="item-meta">Relação manifestos (Somente manifestos), em .ods ou .xlsx · nada é gravado antes da sua confirmação</div>
+          <input type="file" id="impArquivo" accept=".ods,.xlsx,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        </div>
+        <div class="imp-progresso oculto" id="impProgresso" role="status" aria-live="polite"></div>
+        <div id="impErro"></div>
+      </section>
+
+      <section class="cartao oculto" id="impPrevia" aria-labelledby="tImp2">
+        <h2 id="tImp2"><span class="passo">2</span> Conferência da importação</h2>
+        <div id="impPreviaCorpo"></div>
+      </section>
+
+      <section class="cartao oculto" id="impSucesso" aria-live="polite"></section>
+    </div>
+
+    <!-- ═══════════════ NOTAS FISCAIS (Fase 2) ═══════════════ -->
+    <div class="pagina oculto" id="viewNotas">
+      <button type="button" class="voltar" id="btnVoltarNotas">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <div class="pagina-topo">
+        <div>
+          <h1>Notas fiscais</h1>
+          <p>Compara o valor da NF do terceiro com a soma dos manifestos da semana que ela cobre.</p>
+        </div>
+        <div class="pagina-acoes">
+          <button type="button" class="btn primario" id="btnNovaNota">Registrar NF</button>
+        </div>
+      </div>
+      <div id="notasAviso"></div>
+      <div class="lista-ocorrencias" id="notasLista"></div>
+    </div>
+
+    <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
+    <div class="pagina oculto" id="viewHistorico">
+      <button type="button" class="voltar" id="btnVoltarHistorico">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <div class="pagina-topo">
+        <div>
+          <h1>Importações</h1>
+          <p>Cada arquivo gravado, com quem importou e o que mudou na base.</p>
+        </div>
+      </div>
+      <div class="lista-ocorrencias" id="histLista"></div>
+    </div>
+  </main>
+
+  <!-- Barra fixa da prévia -->
+  <div class="rodape oculto" id="rodape">
+    <div class="rodape-interno">
+      <span id="impContagem"></span>
+      <div>
+        <button type="button" class="btn leve" id="btnOutroArquivo">Escolher outro arquivo</button>
+        <button type="button" class="btn primario" id="btnConfirmar" disabled>Confirmar importação</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="creditos">
+    <span><?= CONFIG.NOME_APP ?> · <span id="versaoApp">versão <?= CONFIG.VERSAO ?></span></span>
+    <a href="https://github.com/luc118i" target="_blank" rel="noopener">Desenvolvido por Lucas Inacio</a>
+  </footer>
+
+  <!-- Painel de detalhe -->
+  <div class="veu oculto" id="veu"></div>
+  <aside class="painel oculto" id="painel" role="dialog" aria-modal="true" aria-labelledby="painelTitulo">
+    <div class="painel-topo">
+      <div>
+        <h2 id="painelTitulo">Terceiro</h2>
+        <p id="painelSub"></p>
+      </div>
+      <button type="button" class="btn-icone" id="btnFecharPainel" aria-label="Fechar detalhes">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="painel-corpo" id="painelCorpo"></div>
+  </aside>
+
+  <div class="modal oculto" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
+    <div class="modal-caixa" style="width: min(560px, 100%)">
+      <h2 id="modalTitulo">Confirmar</h2>
+      <div id="modalCorpo"></div>
+      <div class="modal-acoes" id="modalAcoes"></div>
+    </div>
+  </div>
+
+  <div class="carregando oculto" id="carregando" role="status" aria-live="polite">
+    <div class="carregando-cartao">
+      <img class="carregando-logo" src="<?!= incluir_('Logo'); ?>" alt="Soreparos" width="156" height="30">
+      <div class="giro"></div>
+      <span id="carregandoTexto">Carregando…</span>
+    </div>
+  </div>
+  <div class="toast oculto" id="toast" role="status" aria-live="polite"></div>
+
+  <?!= incluir_('App'); ?>
+  <?!= incluir_('Home'); ?>
+  <?!= incluir_('Importar'); ?>
+  <?!= incluir_('Notas'); ?>
+</body>
+</html>
