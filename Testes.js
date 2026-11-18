@@ -300,6 +300,8 @@ function testarRegras() {
   igual('pagamento dividido (soma bate com a tabela)', auditarManifestoFrete(mS(150), [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 60 }), fl({ pedido: '2', valor: 50, custo: 50, valorPago: 90 })], ctxF).status, 'OK');
   igual('valor pago em duas linhas que não fecha', auditarManifestoFrete(mS(null), [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 200 }), fl({ pedido: '2', valor: 50, custo: 50, valorPago: 200 })], ctxF).achados.some(function (a) { return a.codigo === 'VALOR_PAGO_MULTIPLO'; }), true);
 
+  igual('duplicidade: o valor a mais não vira segundo problema', ad.achados.filter(function (a) { return /^ACRESCIMO/.test(a.codigo); }).every(function (a) { return a.nivel === 'info'; }), true);
+
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);
   if (falhas.length) throw new Error(texto);

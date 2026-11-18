@@ -210,6 +210,22 @@
       </div>
     </div>
 
+    <!-- ═══════════════ DOSSIÊ DO MANIFESTO (página inteira) ═══════════════ -->
+    <div class="pagina oculto" id="viewDossie">
+      <div class="ds-nav">
+        <button type="button" class="voltar" id="btnVoltarDossie" style="margin-bottom: 0">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Auditoria de frete
+        </button>
+        <div class="navegacao oculto" id="dsNavegacao" aria-label="Navegar entre os manifestos da lista">
+          <button type="button" class="btn leve pequeno" id="dsAnterior" aria-label="Manifesto anterior da lista" title="Anterior (seta ←)">‹ Anterior</button>
+          <span id="dsPosicao"></span>
+          <button type="button" class="btn leve pequeno" id="dsProximo" aria-label="Próximo manifesto da lista" title="Próximo (seta →)">Próximo ›</button>
+        </div>
+      </div>
+      <div id="dsConteudo" aria-live="polite"></div>
+    </div>
+
     <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
     <div class="pagina oculto" id="viewHistorico">
       <button type="button" class="voltar" id="btnVoltarHistorico">

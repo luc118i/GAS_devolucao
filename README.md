@@ -104,7 +104,7 @@ clasp push
 
    Ou copie cada `.js` (como `.gs`) e `.html` para o editor, com os mesmos nomes, e substitua o `appsscript.json`.
 3. No editor, rode **`setup`** e autorize o acesso à planilha.
-4. Rode **`testarRegras`**: precisa terminar com "135/135 testes OK".
+4. Rode **`testarRegras`**: precisa terminar com "136/136 testes OK".
 5. *Implantar → Nova implantação → App da Web*: executar como **Eu**, acesso **qualquer pessoa em soreparos.com.br**.
 
 Para testar sem sujar a planilha real, faça numa **cópia**: defina a propriedade de script `PLANILHA_ID` com o ID
@@ -215,8 +215,15 @@ Observações de apoio no dossiê: pedido lançado em mais de um manifesto, tabe
 entregas diferente do Santri, motorista ou data divergentes, número de manifesto fora do padrão.
 
 **Telas:** *Auditoria de frete* (semana ou mês): indicadores, acréscimos por motivo e por terceiro, filtros e lista. Clicar num manifesto abre o
-**dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
-e o histórico de alterações.
+**dossiê em página inteira**, pensado para análise:
+1. **Veredito** no topo (a classificação e uma frase), com "O que isso significa?" recolhido.
+2. **A conta do valor**: pela tabela + acima da tabela (ou arredondamento) = pago, ao lado do valor no Santri (igual, a mais ou a menos).
+3. **Pedidos** como área principal: cada um com o cálculo, a situação do valor, extra e motivo, link para a linha da planilha de frete; pedidos repetidos
+   em destaque e a opção de mostrar só os que têm alerta.
+4. **Coluna lateral** só com o que importa: outros pontos para verificar, pedidos que estão em outro manifesto (com link), dados do Santri, NFs da semana,
+   observações informativas (recolhidas) e o histórico de alterações (carregado sob demanda).
+Os botões *Anterior* e *Próximo* (e as setas do teclado) percorrem os manifestos da lista de onde se veio, respeitando o filtro; *Voltar* mantém o filtro e a posição na lista.
+Quando há pedido em duplicidade, o valor pago a mais aparece como observação (efeito da duplicação) em vez de virar um segundo problema.
 
 **Nomes das classificações:** ficam num dicionário só (`ROTULOS_FRETE` em `Frete.js`), com nome curto e explicação em linguagem simples. A tela mostra a
 explicação ao passar o mouse na tag e traz o painel **Entenda as classificações**. Todo código novo precisa de nome e explicação (há teste para isso).

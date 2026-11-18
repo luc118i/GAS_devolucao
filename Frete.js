@@ -394,9 +394,12 @@ function auditarManifestoFrete(m, linhas, ctx) {
         if (Math.abs(residual) > 0.005) achar('ARREDONDAMENTO', 'info', 'Valor pago ' + (residual > 0 ? 'acima' : 'abaixo') + ' da tabela em ' + moedaBR_(Math.abs(residual)) + ': dentro da folga de arredondamento (' + moedaBR_(tol) + ').');
       } else if (residual > 0) {
         var cobre = extras > 0 && Math.abs(residual - extras) <= tol, temMotivo = motivos.length > 0;
-        if (cobre && temMotivo) achar('ACRESCIMO_JUSTIFICADO', 'justificado', 'Pago ' + moedaBR_(residual) + ' acima da tabela, coberto pelo Extra manual (' + moedaBR_(extras) + '). Motivo: ' + motivos.join('; ') + '.');
-        else if (temMotivo) achar('ACRESCIMO_COM_MOTIVO', 'aviso', 'Pago ' + moedaBR_(residual) + ' acima da tabela' + (extras > 0 ? ', mas o Extra manual lançado é ' + moedaBR_(extras) + ' (faltam ' + moedaBR_(residual - extras) + ' para fechar)' : ' sem Extra manual lançado') + '. Motivo escrito: ' + motivos.join('; ') + '.');
-        else achar('ACRESCIMO_SEM_MOTIVO', 'erro', 'Pago ' + moedaBR_(residual) + ' acima da tabela (' + moedaBR_(tabela) + ') sem motivo registrado' + (extras > 0 ? ' (há Extra manual de ' + moedaBR_(extras) + ', também sem motivo)' : '') + '.');
+        // Com pedidos repetidos, o valor pago a mais é, em geral, o próprio efeito da duplicação: vira informação, não um segundo problema.
+        var efeitoDup = repetidos.length ? ' Provável efeito dos pedidos repetidos.' : '';
+        var nv = function (n) { return repetidos.length ? 'info' : n; };
+        if (cobre && temMotivo) achar('ACRESCIMO_JUSTIFICADO', nv('justificado'), 'Pago ' + moedaBR_(residual) + ' acima da tabela, coberto pelo Extra manual (' + moedaBR_(extras) + '). Motivo: ' + motivos.join('; ') + '.' + efeitoDup);
+        else if (temMotivo) achar('ACRESCIMO_COM_MOTIVO', nv('aviso'), 'Pago ' + moedaBR_(residual) + ' acima da tabela' + (extras > 0 ? ', mas o Extra manual lançado é ' + moedaBR_(extras) + ' (faltam ' + moedaBR_(residual - extras) + ' para fechar)' : ' sem Extra manual lançado') + '. Motivo escrito: ' + motivos.join('; ') + '.' + efeitoDup);
+        else achar('ACRESCIMO_SEM_MOTIVO', nv('erro'), 'Pago ' + moedaBR_(residual) + ' acima da tabela (' + moedaBR_(tabela) + ') sem motivo registrado' + (extras > 0 ? ' (há Extra manual de ' + moedaBR_(extras) + ', também sem motivo)' : '') + '.' + efeitoDup);
       } else {
         achar('PAGO_A_MENOS', 'aviso', 'Pago ' + moedaBR_(-residual) + ' abaixo da tabela (' + moedaBR_(tabela) + ')' + (motivos.length ? '. Motivo escrito: ' + motivos.join('; ') : '') + '.');
       }
