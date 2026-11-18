@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-11 r1 (fase 2: notas fiscais)',
+  VERSAO: '2026-11-18 r1 (fase 3: auditoria de frete)',
 
   NOME_APP: 'SR_dados/Controle de terceirizados',
   FAVICON_URL: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-300x300.png',
@@ -32,6 +32,14 @@ var CONFIG = {
     TOLERANCIA_ARREDONDAMENTO: 10,
     /** Diferença aceita entre o Adicional manual do Santri e o Valor Pago da planilha. */
     TOLERANCIA_VALOR: 0.01,
+    /**
+     * Tarifa por vigência (a mais recente com `desde` <= data do pedido vale). TONELADA = R$ por tonelada;
+     * ENTREGA = base, e até `entregaMax` conforme distância ou dificuldade: tudo acima da base precisa de Motivo.
+     * Antes da primeira vigência não há regra cadastrada (acrescente linhas aqui para auditar o período antigo).
+     */
+    TARIFAS: [
+      { desde: '2026-09-01', tonelada: 110, entregaBase: 95, entregaMax: 150 }
+    ],
     /** Se uma leitura fizer sumir mais que isto (e mais de 50 linhas), nada é gravado sem confirmação. */
     LIMITE_REMOCAO: 0.2,
     /** Cabeçalhos da aba de origem. As colunas são achadas pelo texto, nunca pela posição. */

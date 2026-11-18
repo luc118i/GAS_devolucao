@@ -104,7 +104,7 @@ clasp push
 
    Ou copie cada `.js` (como `.gs`) e `.html` para o editor, com os mesmos nomes, e substitua o `appsscript.json`.
 3. No editor, rode **`setup`** e autorize o acesso à planilha.
-4. Rode **`testarRegras`**: precisa terminar com "115/115 testes OK".
+4. Rode **`testarRegras`**: precisa terminar com "129/129 testes OK".
 5. *Implantar → Nova implantação → App da Web*: executar como **Eu**, acesso **qualquer pessoa em soreparos.com.br**.
 
 Para testar sem sujar a planilha real, faça numa **cópia**: defina a propriedade de script `PLANILHA_ID` com o ID
@@ -193,6 +193,24 @@ mudou depois da primeira leitura (novo, alterado com antes e depois, removido, r
 | Não está no Santri | Há frete lançado, mas o manifesto não existe no relatório importado do período. |
 | Pago abaixo da tabela, Sem valor pago, Cancelado com pagamento | Também sinalizados. |
 
+**Tarifa e justificativa por pedido** (`CONFIG.FRETE.TARIFAS`, em vigor desde 01/09/2026): TONELADA = R$ 110 por tonelada;
+ENTREGA = R$ 95 de base, podendo chegar a R$ 150 conforme distância ou dificuldade. Tudo acima da base precisa de **Motivo** na planilha de frete.
+
+| Justificativa do pedido | Quando |
+|---|---|
+| Na tabela | Custo igual à tarifa. |
+| Acima da base, justificado | Custo acima da tarifa e com Motivo. |
+| Acima da base, sem justificativa | Custo acima da tarifa e sem Motivo. |
+| Acima do teto | Entrega acima de R$ 150 (sempre pede atenção, mesmo com motivo). |
+| Abaixo da base | Custo menor que a tarifa (ex.: R$ 55). |
+| Tipo especial | NOTURNA e INTER ESTADUAL (valor fixo). |
+| Sem tarifa na data | Pedido anterior à primeira vigência cadastrada: o app não julga. Para auditar o período antigo, acrescente as tarifas antigas em `TARIFAS`. |
+
+**Planilha de pedidos** (aba da tela *Auditoria de frete*): uma linha por pedido, com filtro por coluna (lista de valores com contagem e busca,
+mais faixa mínimo/máximo nas colunas numéricas) e ordenação por qualquer coluna (clique no nome; Shift + clique soma critérios).
+Atalhos: sem justificativa, acima da tarifa, acima do teto, justificados, na tabela, abaixo da base. O resumo acompanha o filtro
+(pedidos, tabela, acima da tarifa em R$, sem justificativa) e há **Baixar CSV** do que está filtrado.
+
 Observações de apoio no dossiê: pedido lançado em mais de um manifesto, tabela que não bate com o cálculo, Extra sem motivo, quantidade de
 entregas diferente do Santri, motorista ou data divergentes, número de manifesto fora do padrão.
 
@@ -200,7 +218,7 @@ entregas diferente do Santri, motorista ou data divergentes, número de manifest
 **dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
 e o histórico de alterações.
 
-Arquivos: `Frete.js` (regras puras), `FreteTela.html` (tela), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
+Arquivos: `Frete.js` (regras puras), `FreteTela.html` (tela por manifesto), `FretePlanilha.html` (planilha de pedidos), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
 `dossieFrete` em `Api.js`. Prévia local com dados reais: `node tests/previa.js --frete <matriz.json>`.
 
 ## Pontos em aberto para a Fase 2

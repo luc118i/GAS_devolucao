@@ -263,6 +263,29 @@ function testarRegras() {
   igual('período: pedido repetido entre manifestos é achado', per.itens.length > 0 && auditarManifestoFrete(baseF[0], fretesF.filter(function (l) { return l.manifesto === 200001; }), { pedidoEmOutros: { '9': [200009] }, baseCobre: true }).achados.some(function (a) { return a.codigo === 'PEDIDO_EM_OUTRO_MANIFESTO'; }), true);
   igual('período: acréscimo total', [per.resumo.acrescimo, per.resumo.acrescimoSemMotivo, per.resumo.valorPago, per.resumo.erros], [650, 650, 1170, 2]);
 
+  // ── tarifa por pedido (tonelada R$ 110; entrega R$ 95 a R$ 150; acima da base exige motivo) ──
+  var pd = function (o) { return avaliarPedidoFrete(Object.assign({ data: '2026-11-10', tipo: 'ENTREGA', custo: 95, peso: 100, valor: 95, motivo: '' }, o)); };
+  igual('tarifa: vigência', [tarifaVigente('2026-08-31'), tarifaVigente('2026-09-01').tonelada], [null, 110]);
+  igual('tarifa: tonelada na tabela', pd({ tipo: 'TONELADA', custo: 110, peso: 2000, valor: 220 }).situacao, 'NA_TABELA');
+  igual('tarifa: entrega na base', pd({}).situacao, 'NA_TABELA');
+  igual('tarifa: entrega acima da base sem motivo', [pd({ custo: 120, valor: 120 }).situacao, pd({ custo: 120, valor: 120 }).nivel, pd({ custo: 120, valor: 120 }).excesso], ['SEM_JUSTIFICATIVA', 'erro', 25]);
+  igual('tarifa: entrega acima da base com motivo', [pd({ custo: 120, valor: 120, motivo: 'fora de rota' }).situacao, pd({ custo: 120, valor: 120, motivo: 'fora de rota' }).nivel], ['JUSTIFICADO', 'ok']);
+  igual('tarifa: entrega acima do teto', pd({ custo: 160, valor: 160, motivo: 'distância' }).situacao, 'ACIMA_DO_TETO');
+  igual('tarifa: entrega no teto', pd({ custo: 150, valor: 150 }).situacao, 'SEM_JUSTIFICATIVA');
+  igual('tarifa: entrega abaixo da base', pd({ custo: 55, valor: 55 }).situacao, 'ABAIXO_DA_BASE');
+  igual('tarifa: tonelada fora da tarifa, em reais', [pd({ tipo: 'TONELADA', custo: 120, peso: 2000, valor: 240 }).situacao, pd({ tipo: 'TONELADA', custo: 120, peso: 2000, valor: 240 }).excesso], ['SEM_JUSTIFICATIVA', 20]);
+  igual('tarifa: noturna é especial', pd({ tipo: 'NOTURNA', custo: 1800, valor: 1800 }).situacao, 'ESPECIAL');
+  igual('tarifa: antes da vigência não julga', pd({ data: '2026-08-15', custo: 120, valor: 120 }).situacao, 'SEM_TARIFA');
+  igual('tarifa: sem custo', pd({ custo: null }).situacao, 'SEM_CUSTO');
+  var pl = listarPedidosFrete([
+    { manifesto: 1, pedido: '10', data: '2026-11-10', tipo: 'ENTREGA', custo: 120, peso: 5, valor: 120, motivo: 'escada', situacao: 'Ativo', linhaOrigem: 5, motorista: 'X' },
+    { manifesto: 1, pedido: '11', data: '2026-11-10', tipo: 'TONELADA', custo: 110, peso: 1000, valor: 110, motivo: '', situacao: 'Ativo', linhaOrigem: 6, motorista: 'X' },
+    { manifesto: 2, pedido: '12', data: '2026-10-01', tipo: 'ENTREGA', custo: 95, peso: 5, valor: 95, motivo: '', situacao: 'Ativo', linhaOrigem: 7 },
+    { manifesto: 3, pedido: '13', data: '2026-11-10', tipo: 'ENTREGA', custo: 95, peso: 5, valor: 95, motivo: '', situacao: 'Removido', linhaOrigem: 8 }
+  ], { 1: { terceiro: 'Carlão', rotulo: 'Confere', nivel: 'ok' } }, '2026-11-01', '2026-11-30');
+  igual('planilha de pedidos: filtra período e removidos', pl.map(function (x) { return x.pedido; }), ['10', '11']);
+  igual('planilha de pedidos: terceiro e categoria', [pl[0].terceiro, pl[0].categoria, pl[0].situacao, pl[0].statusManifesto], ['Carlão', 'Escada / andar / vão', 'JUSTIFICADO', 'Confere']);
+
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);
   if (falhas.length) throw new Error(texto);

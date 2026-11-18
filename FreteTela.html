@@ -25,7 +25,7 @@
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar, moeda = SR.moeda;
-  var st = { modo: 'semana', inicio: '', mes: '', dados: null, filtro: 'todos', busca: '', carga: 0 };
+  var st = { modo: 'semana', visao: 'manifestos', inicio: '', mes: '', dados: null, filtro: 'todos', busca: '', carga: 0 };
   var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
   var FILTROS = [
@@ -153,8 +153,19 @@
     if (itens.length > 300) el.appendChild(h('p', { class: 'hist-meta' }, 'Mostrando 300 de ' + itens.length + '. Use a busca ou os filtros.'));
   }
 
+  function aplicarVisao() {
+    var ped = st.visao === 'pedidos';
+    $('frVisaoManifestos').classList.toggle('oculto', ped);
+    $('frVisaoPedidos').classList.toggle('oculto', !ped);
+    $('frSync').classList.toggle('oculto', ped);
+    $('frCampoBusca').classList.toggle('oculto', !ped);
+    $('frBusca').parentNode.classList.toggle('oculto', ped);
+    [].forEach.call($('frVisao').querySelectorAll('.modo'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-visao') === st.visao)); });
+  }
+
   function carregar() {
-    renderPeriodo();
+    renderPeriodo(); aplicarVisao();
+    if (st.visao === 'pedidos') { limpar($('frAviso')); limpar($('plAviso')); var q = periodo(); SRFretePlanilha.carregar(q.de, q.ate); return; }
     var minha = ++st.carga, p = periodo(), lista = limpar($('frLista')); limpar($('frAviso'));
     lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
     SR.chamar('consultarFrete', [p.de, p.ate]).then(function (d) {
@@ -199,6 +210,7 @@
         var calculo = p.tipo === 'TONELADA' ? (p.peso === null ? '—' : SR.inteiro(p.peso) + ' kg × ' + moeda(p.custo) + ' por tonelada') : (p.custo === null ? '—' : moeda(p.custo) + ' por ' + (p.tipo === 'ENTREGA' ? 'entrega' : (p.tipo || 'pedido').toLowerCase()));
         return h('div', { class: 'man' }, [
           h('div', { class: 'man-topo' }, [h('span', { class: 'man-numero' }, 'Pedido ' + (p.pedido || '—')), SR.selo('neutro', p.tipo || 'sem tipo'), h('span', { class: 'man-valor' }, p.valor === null ? '—' : moeda(p.valor))]),
+          p.rotuloSituacao ? h('div', { class: 'man-linha' }, [SR.selo(p.nivelSituacao, p.rotuloSituacao), h('span', {}, p.textoSituacao)]) : null,
           h('div', { class: 'man-linha' }, [h('span', {}, calculo), p.data ? h('span', {}, SR.dataBr(p.data)) : null, h('span', {}, ['planilha ', celulaLink(o, p.linhaOrigem)])]),
           p.extra || p.motivo ? h('div', { class: 'man-linha' }, [p.extra ? h('span', {}, 'Extra manual ' + moeda(p.extra)) : null, p.motivo ? h('span', {}, 'Motivo: ' + p.motivo) : null]) : null,
           p.alertas.length ? h('div', { class: 'fr-alerta' }, p.alertas.join(' · ')) : null
@@ -236,6 +248,9 @@
     st.inicio = SR.somarDias(SR.segunda(hoje), -7);
     st.mes = hoje.slice(0, 7);
   }
+  [].forEach.call($('frVisao').querySelectorAll('.modo'), function (b) {
+    b.addEventListener('click', function () { var v = b.getAttribute('data-visao'); if (v === st.visao) return; st.visao = v; carregar(); });
+  });
   $('frAnterior').addEventListener('click', function () { mover(-1); });
   $('frProximo').addEventListener('click', function () { mover(1); });
   [].forEach.call($('frModo').querySelectorAll('.modo'), function (b) {
@@ -255,6 +270,6 @@
   $('frManifesto').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && this.value.trim()) dossie(Number(this.value.replace(/\D/g, ''))); });
 
   SR.aoEntrar.frete = function () { if (!st.inicio && SR.cfg) iniciar(SR.cfg); if (st.inicio) carregar(); };
-  window.SRFrete = { iniciar: iniciar, recarregar: carregar };
+  window.SRFrete = { iniciar: iniciar, recarregar: carregar, dossie: dossie };
 })();
 </script>

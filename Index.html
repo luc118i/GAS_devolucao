@@ -179,6 +179,10 @@
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <input type="search" id="frBusca" placeholder="Filtrar por manifesto, terceiro, placa…" aria-label="Filtrar a lista">
         </div>
+        <div class="campo-busca oculto" id="frCampoBusca">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input type="search" id="plBusca" placeholder="Filtrar pedidos: manifesto, terceiro, motivo…" aria-label="Filtrar os pedidos">
+        </div>
         <div class="campo-busca">
           <input type="text" id="frManifesto" inputmode="numeric" placeholder="Abrir manifesto nº (Enter)" aria-label="Abrir o dossiê de um manifesto" style="padding-left: 12px">
         </div>
@@ -188,10 +192,21 @@
         </div>
       </div>
 
-      <div class="indicadores" id="frIndicadores"></div>
-      <details class="fr-bloco oculto" id="frMotivos"></details>
-      <div class="fr-chips" id="frChips" role="group" aria-label="Filtrar manifestos"></div>
-      <div class="lista-ocorrencias" id="frLista" aria-live="polite"></div>
+      <div class="modo-vista" id="frVisao" role="group" aria-label="Visão" style="margin: var(--e-3) 0; width: fit-content">
+        <button type="button" class="modo" data-visao="manifestos" aria-pressed="true">Por manifesto</button>
+        <button type="button" class="modo" data-visao="pedidos" aria-pressed="false">Planilha de pedidos</button>
+      </div>
+
+      <div id="frVisaoManifestos">
+        <div class="indicadores" id="frIndicadores"></div>
+        <details class="fr-bloco oculto" id="frMotivos"></details>
+        <div class="fr-chips" id="frChips" role="group" aria-label="Filtrar manifestos"></div>
+        <div class="lista-ocorrencias" id="frLista" aria-live="polite"></div>
+      </div>
+      <div id="frVisaoPedidos" class="oculto">
+        <div id="plAviso"></div>
+        <div id="plConteudo" aria-live="polite"></div>
+      </div>
     </div>
 
     <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
@@ -263,5 +278,6 @@
   <?!= incluir_('Importar'); ?>
   <?!= incluir_('NotasTela'); ?>
   <?!= incluir_('FreteTela'); ?>
+  <?!= incluir_('FretePlanilha'); ?>
 </body>
 </html>

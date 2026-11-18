@@ -351,6 +351,23 @@ function consultarFrete(de, ate) {
 }
 
 /**
+ * Planilha de pedidos do período: cada pedido da planilha de frete avaliado contra a tarifa (tonelada R$ 110; entrega a partir de R$ 95,
+ * e o que passa da base precisa de motivo). O navegador filtra e ordena.
+ */
+function consultarPedidosFrete(de, ate) {
+  return api_('consultarPedidosFrete', function () {
+    if (!isoValida(de) || !isoValida(ate) || ate < de) throw new Error('Período inválido.');
+    if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
+    exigirFrete_();
+    var fretes = repoLerFretes_();
+    var aud = auditarFretePeriodo(repoLerManifestos_(), fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate);
+    var mapa = {};
+    aud.itens.forEach(function (i) { mapa[i.manifesto] = { terceiro: i.terceiro, rotulo: i.rotulo, nivel: i.nivel }; });
+    return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS };
+  });
+}
+
+/**
  * Dossiê de um manifesto para justificar o frete: dados do Santri, cada pedido com o cálculo da tabela, o valor pago,
  * os acréscimos e seus motivos, a trilha de alterações na planilha de frete e as NFs que cobrem a semana.
  */
@@ -372,6 +389,7 @@ function dossieFrete(manifesto) {
     var dia = m ? dataHoraBR(m.cadastro) : null, dataRef = dia && !dia.invalida ? dia.iso : (linhas[0] ? linhas[0].data : '');
     var cob = intervalosCobertos_(importacoes, null).some(function (r) { return dataRef >= r.de && dataRef <= r.ate; });
     var auditoria = auditarManifestoFrete(m, linhas, { pedidoEmOutros: outros, terceiro: t, baseCobre: cob });
+    auditoria.pedidos.forEach(function (p, i) { var av = avaliarPedidoFrete(linhas[i]); p.situacao = av.situacao; p.rotuloSituacao = av.rotulo; p.nivelSituacao = av.nivel; p.textoSituacao = av.texto; });
 
     var pedidosOutros = {};
     Object.keys(outros).forEach(function (p) {

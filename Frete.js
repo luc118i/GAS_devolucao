@@ -184,6 +184,65 @@ function categoriaDoMotivo(texto) {
   return { id: 'OUTROS', rotulo: 'Outros motivos' };
 }
 
+// ── regra da tarifa por pedido ──────────────────────────────────────────────
+
+/** Tarifa em vigor na data (yyyy-MM-dd), ou null se a data é anterior a todas as vigências cadastradas. */
+function tarifaVigente(iso) {
+  var t = null;
+  CONFIG.FRETE.TARIFAS.forEach(function (x) { if (iso && x.desde <= iso && (!t || x.desde > t.desde)) t = x; });
+  return t;
+}
+
+var ROTULO_SITUACAO_PEDIDO = {
+  NA_TABELA: 'Na tabela', JUSTIFICADO: 'Acima da base, justificado', SEM_JUSTIFICATIVA: 'Acima da base, sem justificativa', ACIMA_DO_TETO: 'Acima do teto',
+  ABAIXO_DA_BASE: 'Abaixo da base', ESPECIAL: 'Tipo especial', SEM_TARIFA: 'Sem tarifa na data', SEM_CUSTO: 'Sem custo informado'
+};
+
+/**
+ * Avalia um pedido contra a tarifa: TONELADA é R$ 110 por tonelada; ENTREGA parte de R$ 95 e pode ir até R$ 150
+ * (distância, dificuldade). Tudo acima da base precisa de Motivo; acima do teto sempre pede atenção.
+ * @return {{situacao: string, rotulo: string, nivel: string, referencia: number|null, diferenca: number|null, excesso: number, texto: string}}
+ */
+function avaliarPedidoFrete(l) {
+  var tar = tarifaVigente(l.data), tipo = normalizar(l.tipo);
+  var r = function (situacao, nivel, texto, ref, dif, excesso) {
+    return { situacao: situacao, rotulo: ROTULO_SITUACAO_PEDIDO[situacao], nivel: nivel, texto: texto, referencia: ref === undefined ? null : ref, diferenca: dif === undefined ? null : dif, excesso: excesso || 0 };
+  };
+  if (!tar) return r('SEM_TARIFA', 'neutro', 'A data do pedido é anterior à primeira tarifa cadastrada (' + isoParaBR(CONFIG.FRETE.TARIFAS[0].desde) + '): sem regra para conferir.');
+  var ehTon = tipo === 'TONELADA', ehEnt = tipo === 'ENTREGA';
+  if (!ehTon && !ehEnt) return r('ESPECIAL', 'neutro', 'Tipo ' + (l.tipo || 'não informado') + ': valor fixo fora da tabela de tonelada e entrega.');
+  if (typeof l.custo !== 'number') return r('SEM_CUSTO', 'aviso', 'Pedido sem o custo da tabela (coluna "Custo por").');
+  var ref = ehTon ? tar.tonelada : tar.entregaBase, dif = arredondar2(l.custo - ref);
+  var valorRef = valorDaTabela(l.tipo, l.peso, ref), excesso = valorRef !== null && typeof l.valor === 'number' ? Math.max(0, arredondar2(l.valor - valorRef)) : 0;
+  if (Math.abs(dif) < 0.005) return r('NA_TABELA', 'ok', 'Custo igual à tarifa (' + moedaBR_(ref) + (ehTon ? ' por tonelada' : ' por entrega') + ').', ref, 0, 0);
+  if (dif < 0) return r('ABAIXO_DA_BASE', 'neutro', 'Custo ' + moedaBR_(l.custo) + ' abaixo da tarifa (' + moedaBR_(ref) + ').', ref, dif, 0);
+  if (ehEnt && l.custo > tar.entregaMax + 0.005) return r('ACIMA_DO_TETO', 'erro', 'Custo ' + moedaBR_(l.custo) + ' acima do teto da entrega (' + moedaBR_(tar.entregaMax) + ')' + (l.motivo ? '. Motivo informado: ' + l.motivo : ', sem motivo') + '.', ref, dif, excesso);
+  if (l.motivo) return r('JUSTIFICADO', 'ok', 'Custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima da ' + (ehTon ? 'tarifa' : 'base') + '. Motivo: ' + l.motivo + '.', ref, dif, excesso);
+  return r('SEM_JUSTIFICATIVA', 'erro', 'Custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima da ' + (ehTon ? 'tarifa' : 'base') + ' (' + moedaBR_(ref) + '), sem motivo registrado.', ref, dif, excesso);
+}
+
+/**
+ * Uma linha por pedido do período, já avaliada, para a visão em planilha (filtrar e ordenar no navegador).
+ * @param {Object[]} fretes  APP_FRETES
+ * @param {Object} porManifesto  manifesto → {terceiro, rotulo, nivel} (da auditoria do período), opcional
+ */
+function listarPedidosFrete(fretes, porManifesto, de, ate) {
+  porManifesto = porManifesto || {};
+  var linhas = [];
+  fretes.forEach(function (l) {
+    if (l.situacao === 'Removido' || !l.data || l.data < de || l.data > ate) return;
+    var av = avaliarPedidoFrete(l), man = porManifesto[l.manifesto] || {}, cat = categoriaDoMotivo(l.motivo);
+    linhas.push({
+      data: l.data, manifesto: l.manifesto, pedido: l.pedido, terceiro: man.terceiro || l.motorista || '', motorista: l.motorista || '', tipo: l.tipo || '',
+      peso: l.peso, custo: l.custo, referencia: av.referencia, diferenca: av.diferenca, valor: l.valor, excesso: av.excesso, extra: l.extra, motivo: l.motivo || '',
+      categoria: l.motivo ? cat.rotulo : '', situacao: av.situacao, rotulo: av.rotulo, nivel: av.nivel, texto: av.texto,
+      statusManifesto: man.rotulo || '', nivelManifesto: man.nivel || '', valorPago: l.valorPago, responsavel: l.responsavel || '', linhaOrigem: l.linhaOrigem
+    });
+  });
+  linhas.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : (a.manifesto - b.manifesto) || (a.linhaOrigem - b.linhaOrigem); });
+  return linhas;
+}
+
 // ── auditoria de um manifesto ───────────────────────────────────────────────
 
 var GRAVIDADE_FRETE = { erro: 3, aviso: 2, justificado: 1, info: 0 };
