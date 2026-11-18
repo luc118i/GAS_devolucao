@@ -104,7 +104,7 @@ clasp push
 
    Ou copie cada `.js` (como `.gs`) e `.html` para o editor, com os mesmos nomes, e substitua o `appsscript.json`.
 3. No editor, rode **`setup`** e autorize o acesso à planilha.
-4. Rode **`testarRegras`**: precisa terminar com "129/129 testes OK".
+4. Rode **`testarRegras`**: precisa terminar com "135/135 testes OK".
 5. *Implantar → Nova implantação → App da Web*: executar como **Eu**, acesso **qualquer pessoa em soreparos.com.br**.
 
 Para testar sem sujar a planilha real, faça numa **cópia**: defina a propriedade de script `PLANILHA_ID` com o ID
@@ -218,9 +218,17 @@ entregas diferente do Santri, motorista ou data divergentes, número de manifest
 **dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
 e o histórico de alterações.
 
+**Nomes das classificações:** ficam num dicionário só (`ROTULOS_FRETE` em `Frete.js`), com nome curto e explicação em linguagem simples. A tela mostra a
+explicação ao passar o mouse na tag e traz o painel **Entenda as classificações**. Todo código novo precisa de nome e explicação (há teste para isso).
+Duas mudanças de regra vieram dessa revisão: o antigo "valor pago múltiplo" virou **Pedido lançado em duplicidade** quando o mesmo pedido aparece duas vezes no
+mesmo manifesto (era o caso real do manifesto 174903: 4 pedidos lançados duas vezes, tabela e Valor Pago dobrados), e **Pagamento dividido** quando o Valor Pago
+está em várias linhas mas a soma bate com a tabela.
+
 **Desempenho:** a `APP_FRETES` tem milhares de linhas, então as telas leem só 3 colunas estreitas de toda a base (manifesto, pedido, data) e as
 linhas completas apenas do período e dos manifestos que ele envolve. As respostas ficam em cache (compactadas) até a base mudar
-(importação ou sincronização). A barra da tela mostra se a resposta veio do cache ou quanto levou para calcular.
+(importação, sincronização ou NF nova), e a própria tela guarda em memória o que já abriu (períodos e dossiês). O dossiê abre na hora e
+consulta em segundo plano ao passar o mouse sobre o manifesto; o histórico de alterações só é buscado quando se clica em *Carregar histórico*.
+O Santri também é lido por janela (só a semana pedida). A barra da tela mostra se a resposta veio do cache ou quanto levou para calcular.
 
 Arquivos: `Frete.js` (regras puras), `FreteTela.html` (tela por manifesto), `FretePlanilha.html` (planilha de pedidos), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
 `dossieFrete` em `Api.js`. Prévia local com dados reais: `node tests/previa.js --frete <matriz.json>`.

@@ -14,30 +14,57 @@
   .fr-tab td { padding: 6px 8px; border-top: 1px solid var(--borda); vertical-align: top; }
   .fr-tab .dir { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .fr-rolagem { overflow-x: auto; }
-  .fr-rolagem .fr-tab td:first-child { word-break: break-word; }
-  .fr-valores { display: flex; flex-wrap: wrap; gap: var(--e-3) var(--e-5); margin-top: 4px; font-size: var(--fs-sm); color: var(--texto-2); font-variant-numeric: tabular-nums; }
+  .fr-valores { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-5); margin-top: 4px; font-size: var(--fs-sm); color: var(--texto-2); font-variant-numeric: tabular-nums; }
   .fr-valores b { color: var(--texto); font-weight: 600; }
   .fr-alerta { font-size: var(--fs-xs); color: var(--texto-3); margin-top: 2px; }
   .fr-trilha { font-size: var(--fs-sm); padding: 6px 0; border-top: 1px solid var(--borda); }
   .fr-trilha:first-of-type { border-top: 0; }
   .fr-trilha small { color: var(--texto-3); display: block; }
+  .fr-achado { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--borda); font-size: var(--fs-sm); }
+  .fr-achado:first-of-type { border-top: 0; }
+  .fr-achado > span:first-child { justify-self: start; }
+  .fr-legenda dt { margin-top: var(--e-3); }
+  .fr-legenda dd { margin: 2px 0 0; color: var(--texto-2); font-size: var(--fs-sm); }
+  .fr-esq { display: grid; gap: var(--e-3); padding: var(--e-2) 0; }
+  .indicador[title] { cursor: help; }
 </style>
 <script>
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar, moeda = SR.moeda;
-  var st = { modo: 'semana', visao: 'manifestos', inicio: '', mes: '', dados: null, filtro: 'todos', busca: '', carga: 0 };
+  var st = { modo: 'semana', visao: 'manifestos', inicio: '', mes: '', dados: null, filtro: 'todos', busca: '', carga: 0, painel: 0 };
   var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
+  // Memória da tela: reabrir um período ou um manifesto já visto não chama o servidor. Esquecida quando a base muda.
+  var memo = { periodo: {}, dossie: {}, historico: {} };
+  function esquecer() { memo = { periodo: {}, dossie: {}, historico: {} }; if (window.SRFretePlanilha) SRFretePlanilha.esquecer(); }
+  function guardado(grupo, chave, buscar) {
+    if (!memo[grupo][chave]) {
+      memo[grupo][chave] = buscar().catch(function (e) { delete memo[grupo][chave]; throw e; });
+    }
+    return memo[grupo][chave];
+  }
+
+  // Nomes das classificações vêm do servidor (um dicionário só), com a explicação de cada uma.
+  function rot(codigo) { var d = SR.cfg && SR.cfg.rotulosFrete; return d && d[codigo] ? d[codigo] : { rotulo: codigo, explicacao: '', nivel: 'neutro' }; }
+  var NOME_NIVEL = { erro: 'Problema', aviso: 'Revisar', ok: 'Sem pendência', neutro: 'Informativo' };
+  function selo(nivel, texto, dica) {
+    var s = SR.selo(nivel, texto);
+    if (dica) s.setAttribute('title', dica);
+    return s;
+  }
+  function seloCodigo(codigo, nivel) { var r = rot(codigo); return selo(nivel || r.nivel, r.rotulo, r.explicacao); }
+
   var FILTROS = [
-    ['todos', 'Todos', function () { return true; }],
-    ['atencao', 'Exigem atenção', function (i) { return i.nivel === 'erro' || i.nivel === 'aviso'; }],
-    ['acrescimo', 'Com acréscimo', function (i) { return i.acrescimo > 0; }],
-    ['semmotivo', 'Acréscimo sem motivo', function (i) { return i.status === 'ACRESCIMO_SEM_MOTIVO'; }],
-    ['diverge', 'Valor diverge do Santri', function (i) { return i.status === 'VALOR_DIVERGENTE'; }],
-    ['semfrete', 'Sem frete lançado', function (i) { return i.status === 'SEM_FRETE'; }],
-    ['semsantri', 'Só na planilha', function (i) { return i.status === 'SEM_SANTRI'; }],
-    ['ok', 'Conferem', function (i) { return i.nivel === 'ok'; }]
+    ['todos', 'Todos', function () { return true; }, 'Todos os manifestos do período.'],
+    ['atencao', 'Para revisar', function (i) { return i.nivel === 'erro' || i.nivel === 'aviso'; }, 'Manifestos com problema ou que merecem uma segunda olhada.'],
+    ['acrescimo', 'Pagos acima da tabela', function (i) { return i.acrescimo > 0; }, 'Foi pago mais do que a soma da tabela, além do arredondamento.'],
+    ['semmotivo', 'Acréscimo sem motivo', function (i) { return i.status === 'ACRESCIMO_SEM_MOTIVO'; }, 'Pagos acima da tabela sem nenhuma justificativa escrita.'],
+    ['dup', 'Pedido em duplicidade', function (i) { return i.status === 'PEDIDO_REPETIDO'; }, 'O mesmo pedido lançado mais de uma vez no mesmo manifesto.'],
+    ['diverge', 'Valor diferente do Santri', function (i) { return i.status === 'VALOR_DIVERGENTE'; }, 'O valor pago não é igual ao Adicional manual do Santri.'],
+    ['semfrete', 'Frete não lançado', function (i) { return i.status === 'SEM_FRETE'; }, 'Manifesto do Santri sem pedidos na planilha de frete.'],
+    ['semsantri', 'Não estão no Santri', function (i) { return i.status === 'SEM_SANTRI'; }, 'Frete lançado para um manifesto que não existe no relatório importado.'],
+    ['ok', 'Sem pendência', function (i) { return i.nivel === 'ok'; }, 'Valor pago confere com a tabela e com o Santri.']
   ];
 
   // ── período ──────────────────────────────────────────────────────────────
@@ -58,42 +85,80 @@
     carregar();
   }
 
-  // ── lista ────────────────────────────────────────────────────────────────
-  function indicador(rotulo, valor, sub, tom) {
-    return h('div', { class: 'indicador' + (tom ? ' ' + tom : '') }, [h('span', {}, rotulo), h('strong', {}, valor), sub ? h('small', {}, sub) : null]);
+  // ── cabeçalho: indicadores e sincronização ───────────────────────────────
+  function indicador(rotulo, valor, sub, tom, dica) {
+    var el = h('div', { class: 'indicador' + (tom ? ' ' + tom : ''), title: dica || null }, [h('span', {}, rotulo), h('strong', {}, valor), sub ? h('small', {}, sub) : null]);
+    return el;
   }
 
   function renderSync(d) {
     var el = limpar($('frSync'));
-    var ult = d.ultimaLeitura ? 'lida em ' + d.ultimaLeitura : 'ainda não lida';
-    var mud = d.ultimaMudanca ? ' · última mudança em ' + d.ultimaMudanca.quando + ' (' + d.ultimaMudanca.novos + ' novas, ' + d.ultimaMudanca.alteradas + ' alteradas, ' + d.ultimaMudanca.removidas + ' removidas)' : '';
-    el.appendChild(h('span', {}, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos' + (d.base.removidos ? ' (+' + d.base.removidos + ' removidos da origem)' : '') + mud + (d.doCache ? ' · resposta em cache' : d.ms ? ' · calculado em ' + (d.ms / 1000).toFixed(1) + ' s' : '') + ' ']));
+    var ult = d.ultimaLeitura ? 'lida pela última vez em ' + d.ultimaLeitura : 'ainda não lida';
+    var mud = d.ultimaMudanca ? ' · última mudança em ' + d.ultimaMudanca.quando + ' (' + d.ultimaMudanca.novos + ' pedidos novos, ' + d.ultimaMudanca.alteradas + ' alterados, ' + d.ultimaMudanca.removidas + ' removidos)' : '';
+    el.appendChild(h('span', { title: 'O app copia a planilha de frete de hora em hora (e quando você clica em Sincronizar) e guarda o histórico de tudo que mudou.' }, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos' + (d.base.removidos ? ' (+' + d.base.removidos + ' que saíram da planilha)' : '') + mud + (d.doCache ? ' · resposta em cache' : d.ms ? ' · calculado em ' + (d.ms / 1000).toFixed(1) + ' s' : '') + ' ']));
     var acoes = h('span', { style: 'display:flex; gap: var(--e-2); flex-wrap: wrap' });
-    if (d.origem) acoes.appendChild(h('a', { class: 'btn leve pequeno', href: d.origem.url, target: '_blank', rel: 'noopener' }, 'Abrir planilha'));
+    if (d.origem) acoes.appendChild(h('a', { class: 'btn leve pequeno', href: d.origem.url, target: '_blank', rel: 'noopener' }, 'Abrir planilha de frete'));
     acoes.appendChild(h('button', { type: 'button', class: 'btn pequeno', id: 'btnSyncFrete', disabled: d.configurado ? null : true, onclick: function () { sincronizar(false); } }, 'Sincronizar agora'));
     el.appendChild(acoes);
   }
 
   function sincronizar(forcar) {
     SR.chamar('sincronizarFrete', [forcar === true], 'Lendo a planilha de frete…').then(function (r) {
-      SR.toast(r.gravou ? (r.baseInicial ? 'Base inicial: ' + SR.inteiro(r.novos) + ' pedidos lidos.' : r.novos + ' novos, ' + r.alteradas + ' alterados, ' + r.removidas + ' removidos.') : 'Planilha de frete sem mudanças.');
-      carregar();
+      if (!r.gravou) { SR.toast('A planilha de frete não mudou desde a última leitura.'); atualizarLeitura(r.quando); return; } // nada novo: não recarrega a tela
+      SR.toast(r.baseInicial ? SR.inteiro(r.novos) + ' pedidos lidos pela primeira vez.' : r.novos + ' pedidos novos, ' + r.alteradas + ' alterados, ' + r.removidas + ' removidos.');
+      esquecer(); carregar();
     }).catch(function (e) {
       var texto = SR.erroServidor(e);
       if (/forçada/.test(texto)) {
-        SR.abrirModal('Muitas linhas sumiram', [SR.msg('aviso', texto)], [SR.botao('Cancelar', 'leve', SR.fecharModal), SR.botao('Sincronizar mesmo assim', 'primario', function () { SR.fecharModal(); sincronizar(true); })]);
+        SR.abrirModal('Muitas linhas sumiram da planilha de frete', [SR.msg('aviso', texto)], [SR.botao('Cancelar', 'leve', SR.fecharModal), SR.botao('Sincronizar mesmo assim', 'primario', function () { SR.fecharModal(); sincronizar(true); })]);
       } else SR.abrirModal('Não foi possível sincronizar', [SR.msg('erro', texto)], [SR.botao('Fechar', 'primario', SR.fecharModal)]);
     });
+  }
+  function atualizarLeitura(quando) {
+    if (!st.dados) return;
+    st.dados.ultimaLeitura = quando; renderSync(st.dados);
   }
 
   function renderResumo(d) {
     var r = d.resumo, el = limpar($('frIndicadores'));
-    el.appendChild(indicador('Manifestos auditados', SR.inteiro(r.manifestos), r.ok + ' conferem · ' + r.avisos + ' avisos · ' + r.erros + ' erros', r.erros ? 'erro' : r.avisos ? 'aviso' : 'ok'));
-    el.appendChild(indicador('Valor pago (frete)', moeda(r.valorPago), 'Tabela: ' + moeda(r.tabela)));
-    el.appendChild(indicador('Adicional manual (Santri)', moeda(r.valorSantri), r.valorSantri && Math.abs(r.valorSantri - r.valorPago) > 0.5 ? 'Diferença para o pago: ' + moeda(r.valorPago - r.valorSantri) : 'Dos manifestos do período'));
-    el.appendChild(indicador('Acréscimo sobre a tabela', moeda(r.acrescimo), 'Justificado ' + moeda(r.acrescimoJustificado) + ' · só motivo ' + moeda(r.acrescimoComMotivo), r.acrescimoSemMotivo ? 'aviso' : ''));
-    el.appendChild(indicador('Acréscimo sem justificativa', moeda(r.acrescimoSemMotivo), r.acrescimoSemMotivo ? 'Precisa de motivo' : 'Nenhum', r.acrescimoSemMotivo ? 'erro' : 'ok'));
-    if (r.soNaPlanilha || r.foraDaBase) el.appendChild(indicador('Só na planilha de frete', SR.inteiro(r.soNaPlanilha), r.foraDaBase ? r.foraDaBase + ' fora do período importado do Santri' : 'Não estão no Santri', r.soNaPlanilha ? 'aviso' : ''));
+    var noSantri = d.itens.filter(function (i) { return i.noSantri; }).length;
+    var partes = [r.ok + ' sem pendência', r.avisos + ' para revisar', r.erros + ' com problema'];
+    var naoConf = d.itens.filter(function (i) { return i.nivel === 'neutro'; }).length;
+    if (naoConf) partes.push(naoConf + ' não conferidos');
+    el.appendChild(indicador('Manifestos no período', SR.inteiro(r.manifestos), partes.join(' · '), r.erros ? 'erro' : r.avisos ? 'aviso' : 'ok',
+      'Todos os manifestos com data de cadastro neste período, mais os que só aparecem na planilha de frete.'));
+    el.appendChild(indicador('Pago aos terceiros', moeda(r.valorPago), 'Pela tabela: ' + moeda(r.tabela), '',
+      'Soma da coluna Valor Pago da planilha de frete. "Pela tabela" é a soma da coluna VALOR (tarifa vezes pedidos).'));
+    el.appendChild(indicador('Pago acima da tabela', moeda(r.acrescimo), 'Com justificativa completa ' + moeda(r.acrescimoJustificado) + ' · só com motivo escrito ' + moeda(r.acrescimoComMotivo), r.acrescimo ? 'aviso' : 'ok',
+      'Quanto foi pago além da soma da tabela, desconsiderando o arredondamento de até ' + moeda(SR.cfg ? SR.cfg.toleranciaFrete : 10) + ' por manifesto.'));
+    el.appendChild(indicador('Acréscimo sem motivo', moeda(r.acrescimoSemMotivo), r.acrescimoSemMotivo ? 'Precisa de justificativa' : 'Nenhum', r.acrescimoSemMotivo ? 'erro' : 'ok',
+      'Parte do valor pago acima da tabela em manifestos onde nenhum motivo foi escrito na planilha de frete.'));
+    el.appendChild(indicador('Adicional manual no Santri', noSantri ? moeda(r.valorSantri) : '—',
+      noSantri ? (Math.abs(r.valorSantri - r.valorPago) > 0.5 ? 'Diferença para o pago: ' + moeda(r.valorPago - r.valorSantri) : 'Bate com o pago') : 'Nenhum manifesto do Santri neste período: importe o relatório', noSantri ? '' : 'aviso',
+      'Soma do Adicional manual dos manifestos do Santri importados para este período. É o valor que o Santri registra a pagar.'));
+    if (r.soNaPlanilha || r.foraDaBase) {
+      el.appendChild(indicador('Frete sem manifesto no Santri', SR.inteiro(r.soNaPlanilha + r.foraDaBase),
+        r.soNaPlanilha + ' não existem no relatório importado' + (r.foraDaBase ? ' · ' + r.foraDaBase + ' em datas sem relatório (não conferidos)' : ''), r.soNaPlanilha ? 'aviso' : '',
+        'Manifestos que têm frete lançado na planilha, mas não aparecem nos relatórios do Santri importados. Se o relatório da data nem foi importado, não dá para conferir.'));
+    }
+  }
+
+  function renderLegenda() {
+    var el = limpar($('frLegenda')), d = SR.cfg && SR.cfg.rotulosFrete;
+    if (!d) { el.classList.add('oculto'); return; }
+    el.classList.remove('oculto');
+    el.appendChild(h('summary', {}, 'Entenda as classificações'));
+    var dl = h('dl', { class: 'fr-legenda fr-bloco-corpo' });
+    [['erro', 'Problemas: precisam de ação'], ['aviso', 'Para revisar: vale uma segunda olhada'], ['ok', 'Sem pendência'], ['info', 'Informativos: ajudam a investigar'], ['neutro', 'Sem conferência possível']].forEach(function (g) {
+      var codigos = Object.keys(d).filter(function (k) { return d[k].nivel === g[0]; });
+      if (!codigos.length) return;
+      dl.appendChild(h('h3', { style: 'margin: var(--e-4) 0 0; font-size: var(--fs-sm)' }, g[1]));
+      codigos.forEach(function (k) {
+        dl.appendChild(h('dt', {}, selo(g[0] === 'info' ? 'neutro' : g[0], d[k].rotulo)));
+        dl.appendChild(h('dd', {}, d[k].explicacao));
+      });
+    });
+    el.appendChild(dl);
   }
 
   function renderMotivos(d) {
@@ -103,18 +168,18 @@
     var corpo = h('div', { class: 'fr-bloco-corpo' });
     if (d.motivos.length) {
       corpo.appendChild(h('div', { class: 'fr-rolagem' }, h('table', { class: 'fr-tab' }, [
-        h('thead', {}, h('tr', {}, [h('th', {}, 'Motivo do acréscimo'), h('th', { class: 'dir' }, 'Manifestos'), h('th', { class: 'dir' }, 'Acréscimo'), h('th', {}, 'Exemplos')])),
+        h('thead', {}, h('tr', {}, [h('th', {}, 'Motivo informado'), h('th', { class: 'dir' }, 'Manifestos'), h('th', { class: 'dir' }, 'Pago acima da tabela'), h('th', {}, 'Exemplos do que foi escrito')])),
         h('tbody', {}, d.motivos.map(function (m) { return h('tr', {}, [h('td', {}, m.rotulo), h('td', { class: 'dir' }, m.qtd), h('td', { class: 'dir' }, moeda(m.valor)), h('td', {}, m.exemplos.join(' · '))]); }))
       ])));
     }
     corpo.appendChild(h('h3', { style: 'margin: var(--e-4) 0 var(--e-2); font-size: var(--fs-sm)' }, 'Por terceiro'));
     corpo.appendChild(h('div', { class: 'fr-rolagem' }, h('table', { class: 'fr-tab' }, [
-      h('thead', {}, h('tr', {}, [h('th', {}, 'Terceiro'), h('th', { class: 'dir' }, 'Manifestos'), h('th', { class: 'dir' }, 'Tabela'), h('th', { class: 'dir' }, 'Pago'), h('th', { class: 'dir' }, 'Acréscimo'), h('th', { class: 'dir' }, 'Alertas')])),
+      h('thead', {}, h('tr', {}, [h('th', {}, 'Terceiro'), h('th', { class: 'dir' }, 'Manifestos'), h('th', { class: 'dir' }, 'Pela tabela'), h('th', { class: 'dir' }, 'Pago'), h('th', { class: 'dir' }, 'Acima da tabela'), h('th', { class: 'dir', title: 'Manifestos com problema ou para revisar' }, 'A revisar')])),
       h('tbody', {}, d.porTerceiro.map(function (t) {
         return h('tr', {}, [h('td', {}, t.apelido), h('td', { class: 'dir' }, t.qtd), h('td', { class: 'dir' }, moeda(t.tabela)), h('td', { class: 'dir' }, moeda(t.valorPago)), h('td', { class: 'dir' }, moeda(t.acrescimo)), h('td', { class: 'dir' }, (t.erros + t.avisos) || '—')]);
       }))
     ])));
-    el.appendChild(h('summary', {}, 'Acréscimos por motivo e por terceiro'));
+    el.appendChild(h('summary', {}, 'Pago acima da tabela, por motivo e por terceiro'));
     el.appendChild(corpo);
   }
 
@@ -123,10 +188,12 @@
     FILTROS.forEach(function (f) {
       var n = d.itens.filter(f[2]).length;
       if (!n && f[0] !== 'todos' && f[0] !== st.filtro) return;
-      el.appendChild(h('button', { type: 'button', class: 'fr-chip', 'aria-pressed': String(st.filtro === f[0]), onclick: function () { st.filtro = f[0]; renderLista(); renderChips(d); } }, [f[1], h('small', {}, n)]));
+      el.appendChild(h('button', { type: 'button', class: 'fr-chip', title: f[3], 'aria-pressed': String(st.filtro === f[0]), onclick: function () { st.filtro = f[0]; renderLista(); renderChips(d); } }, [f[1], h('small', {}, n)]));
     });
   }
 
+  // ── lista ────────────────────────────────────────────────────────────────
+  var LIMITE_LISTA = 150;
   function renderLista() {
     var d = st.dados, el = limpar($('frLista'));
     if (!d) return;
@@ -137,21 +204,25 @@
         h('p', {}, d.itens.length ? 'Troque o filtro ou a busca.' : 'Não há manifestos do Santri nem pedidos de frete neste período. Importe o relatório ou mude a semana.')]));
       return;
     }
-    itens.slice(0, 300).forEach(function (i) {
-      var abrir = function () { dossie(i.manifesto); };
-      el.appendChild(h('div', { class: 'hist', style: 'cursor:pointer', tabindex: '0', role: 'button', onclick: abrir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } }, [
+    var frag = document.createDocumentFragment();
+    itens.slice(0, LIMITE_LISTA).forEach(function (i) {
+      var abrir = function () { dossie(i.manifesto); }, timer = null;
+      var pre = function () { clearTimeout(timer); timer = setTimeout(function () { carregarDossie(i.manifesto); }, 150); };
+      frag.appendChild(h('div', { class: 'hist', style: 'cursor:pointer', tabindex: '0', role: 'button', onclick: abrir, onmouseenter: pre, onfocus: pre, onmouseleave: function () { clearTimeout(timer); },
+        onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } }, [
         h('div', { class: 'hist-topo' }, [h('b', {}, 'Manifesto ' + i.manifesto + ' · ' + i.terceiro), h('span', {}, (i.cadastro ? String(i.cadastro).slice(0, 10).split('-').reverse().join('/') : '') + (i.veiculo ? ' · ' + i.veiculo : ''))]),
-        h('div', { class: 'hist-num' }, [SR.selo(i.nivel, i.rotulo), i.noSantri ? null : SR.selo('neutro', 'só na planilha'), i.acrescimo > 0 ? SR.selo('aviso', '+' + moeda(i.acrescimo)) : null]),
+        h('div', { class: 'hist-num' }, [seloCodigo(i.status, i.nivel), i.acrescimo > 0 ? selo('aviso', '+' + moeda(i.acrescimo) + ' acima da tabela', 'Valor pago acima da soma da tabela.') : null]),
         h('div', { class: 'fr-valores' }, [
-          h('span', {}, ['Santri ', h('b', {}, i.valorSantri === null ? '—' : moeda(i.valorSantri))]),
-          h('span', {}, ['Pago ', h('b', {}, i.valorPago === null ? '—' : moeda(i.valorPago))]),
-          h('span', {}, ['Tabela ', h('b', {}, i.qtdPedidos ? moeda(i.tabela) : '—')]),
+          h('span', { title: 'Adicional manual registrado no Santri' }, ['Valor no Santri ', h('b', {}, i.noSantri ? (i.valorSantri === null ? '—' : moeda(i.valorSantri)) : 'não importado')]),
+          h('span', { title: 'Valor Pago na planilha de frete' }, ['Pago ', h('b', {}, i.valorPago === null ? '—' : moeda(i.valorPago))]),
+          h('span', { title: 'Soma da coluna VALOR da planilha de frete' }, ['Pela tabela ', h('b', {}, i.qtdPedidos ? moeda(i.tabela) : '—')]),
           h('span', {}, i.qtdPedidos + (i.qtdPedidos === 1 ? ' pedido' : ' pedidos'))
         ]),
         h('div', { class: 'hist-meta' }, i.resumo)
       ]));
     });
-    if (itens.length > 300) el.appendChild(h('p', { class: 'hist-meta' }, 'Mostrando 300 de ' + itens.length + '. Use a busca ou os filtros.'));
+    el.appendChild(frag);
+    if (itens.length > LIMITE_LISTA) el.appendChild(h('p', { class: 'hist-meta' }, 'Mostrando ' + LIMITE_LISTA + ' de ' + itens.length + '. Use a busca ou os filtros para ver os demais.'));
   }
 
   function aplicarVisao() {
@@ -164,23 +235,36 @@
     [].forEach.call($('frVisao').querySelectorAll('.modo'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-visao') === st.visao)); });
   }
 
+  function esqueleto() {
+    var lista = limpar($('frLista'));
+    for (var i = 0; i < 4; i++) lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:' + (40 + i * 9) + '%' }), h('div', { class: 'barra-esq', style: 'width:' + (24 + i * 5) + '%' })]));
+  }
+
+  function mostrar(d, lista) {
+    st.dados = d; limpar(lista);
+    if (!d.pronto) {
+      limpar($('frIndicadores')); limpar($('frChips')); limpar($('frSync')); $('frMotivos').classList.add('oculto'); $('frLegenda').classList.add('oculto');
+      $('frAviso').appendChild(SR.msg('aviso', 'As abas da auditoria de frete ainda não existem. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
+      return;
+    }
+    renderSync(d);
+    if (!d.configurado) $('frAviso').appendChild(SR.msg('aviso', 'A planilha de frete ainda não está ligada. No editor do Apps Script, em Configurações do projeto → Propriedades do script, crie FRETE_PLANILHA_ID com o ID da planilha de produção e rode "instalarSincronizacaoFrete".'));
+    else if (!d.base.pedidos) $('frAviso').appendChild(SR.msg('aviso', 'Nenhum pedido de frete foi lido ainda. Clique em "Sincronizar agora".'));
+    renderResumo(d); renderLegenda(); renderMotivos(d); renderChips(d); renderLista();
+  }
+
   function carregar() {
     renderPeriodo(); aplicarVisao();
-    if (st.visao === 'pedidos') { limpar($('frAviso')); limpar($('plAviso')); var q = periodo(); SRFretePlanilha.carregar(q.de, q.ate); return; }
-    var minha = ++st.carga, p = periodo(), lista = limpar($('frLista')); limpar($('frAviso'));
-    lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
+    var p = periodo();
+    if (st.visao === 'pedidos') { limpar($('frAviso')); limpar($('plAviso')); SRFretePlanilha.carregar(p.de, p.ate); return; }
+    var minha = ++st.carga, lista = $('frLista'); limpar($('frAviso'));
+    var chave = p.de + '|' + p.ate;
+    if (memo.periodo[chave] && memo.periodo[chave].dados) { mostrar(memo.periodo[chave].dados, lista); return; } // já visto: instantâneo
+    esqueleto();
     SR.chamar('consultarFrete', [p.de, p.ate]).then(function (d) {
       if (minha !== st.carga) return;
-      st.dados = d; limpar(lista);
-      if (!d.pronto) {
-        limpar($('frIndicadores')); limpar($('frChips')); limpar($('frSync')); $('frMotivos').classList.add('oculto');
-        $('frAviso').appendChild(SR.msg('aviso', 'As abas da auditoria de frete ainda não existem. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
-        return;
-      }
-      renderSync(d);
-      if (!d.configurado) $('frAviso').appendChild(SR.msg('aviso', 'A planilha de frete ainda não está ligada. No editor do Apps Script, em Configurações do projeto → Propriedades do script, crie FRETE_PLANILHA_ID com o ID da planilha "[SR] Produção P.C.P." e rode "instalarSincronizacaoFrete".'));
-      else if (!d.base.pedidos) $('frAviso').appendChild(SR.msg('aviso', 'Nenhum pedido de frete foi lido ainda. Clique em "Sincronizar agora".'));
-      renderResumo(d); renderMotivos(d); renderChips(d); renderLista();
+      memo.periodo[chave] = { dados: d };
+      mostrar(d, lista);
     }).catch(function (e) {
       if (minha !== st.carga) return;
       limpar(lista).appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)), h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', carregar))]));
@@ -189,58 +273,88 @@
 
   // ── dossiê do manifesto ──────────────────────────────────────────────────
   function celulaLink(origem, linha) {
-    return origem && linha ? h('a', { href: origem.url + '&range=A' + linha, target: '_blank', rel: 'noopener' }, 'L' + linha) : (linha ? 'L' + linha : '—');
+    return origem && linha ? h('a', { href: origem.url + '&range=A' + linha, target: '_blank', rel: 'noopener' }, 'linha ' + linha) : (linha ? 'linha ' + linha : '—');
+  }
+
+  function carregarDossie(num) { return guardado('dossie', num, function () { return SR.chamar('dossieFrete', [num]); }); }
+
+  function blocoHistorico(num) {
+    var caixa = h('div', {});
+    var botao = h('button', { type: 'button', class: 'btn leve pequeno' }, 'Carregar histórico');
+    botao.addEventListener('click', function () {
+      botao.disabled = true; botao.textContent = 'Carregando…';
+      guardado('historico', num, function () { return SR.chamar('historicoFrete', [num]); }).then(function (r) {
+        limpar(caixa);
+        if (!r.historico.length) { caixa.appendChild(h('p', { class: 'hist-meta' }, 'Nenhuma alteração registrada na planilha de frete desde a primeira leitura.')); return; }
+        r.historico.forEach(function (x) {
+          caixa.appendChild(h('div', { class: 'fr-trilha' }, [h('b', {}, ({ NOVO: 'Pedido novo', ALTERADO: 'Alteração', REMOVIDO: 'Removido da planilha', REAPARECEU: 'Voltou à planilha' })[x.evento] || x.evento) + (x.pedido ? ' · pedido ' + x.pedido : ''),
+            x.campo ? ' · ' + x.campo + ': ' + x.de + ' → ' + x.para : '', h('small', {}, x.quando + ' · ' + (x.usuario || '—'))]));
+        });
+      }).catch(function (e) { botao.disabled = false; botao.textContent = 'Tentar de novo'; limpar(caixa); caixa.appendChild(SR.msg('erro', SR.erroServidor(e))); });
+    });
+    return h('section', { class: 'painel-secao' }, [h('h3', {}, 'Histórico de alterações na planilha de frete'),
+      h('p', { class: 'fr-alerta' }, 'Tudo que foi mudado, incluído ou apagado nos pedidos deste manifesto depois da primeira leitura.'), botao, caixa]);
   }
 
   function blocoDossie(d) {
     var a = d.auditoria, s = d.santri, o = d.origem;
     var nivelMsg = a.nivel === 'erro' ? 'erro' : a.nivel === 'aviso' ? 'aviso' : 'ok';
-    var relevantes = a.achados.filter(function (x) { return x.nivel !== 'info' && x.texto !== a.resumo; });
-    var info = a.achados.filter(function (x) { return x.nivel === 'info' && x.texto !== a.resumo; });
+    var conferencias = a.achados.filter(function (x) { return x.texto !== a.resumo; });
     return [
-      h('div', { class: 'painel-total' }, [h('span', {}, 'Manifesto ' + d.manifesto + (d.terceiro ? ' · ' + d.terceiro : '')), h('strong', {}, SR.selo(a.nivel, a.rotulo))]),
+      h('div', { class: 'painel-total' }, [h('span', {}, 'Manifesto ' + d.manifesto + (d.terceiro ? ' · ' + d.terceiro : '')), h('strong', {}, seloCodigo(a.status, a.nivel))]),
       SR.msg(nivelMsg, a.resumo),
+      a.explicacao ? h('p', { class: 'fr-alerta', style: 'margin: 0 0 var(--e-3)' }, 'O que significa: ' + a.explicacao) : null,
       h('div', { class: 'indicadores', style: 'grid-template-columns: repeat(2, minmax(0, 1fr))' }, [
-        indicador('Adicional manual (Santri)', a.valorSantri === null ? '—' : moeda(a.valorSantri), s ? 'Status: ' + (s.status || '—') : 'Não está no Santri importado'),
-        indicador('Valor pago (planilha de frete)', a.valorPago === null ? '—' : moeda(a.valorPago), a.qtdPedidos + (a.qtdPedidos === 1 ? ' pedido' : ' pedidos')),
-        indicador('Soma da tabela', moeda(a.tabela), 'ENTREGA e TONELADA calculadas'),
-        indicador('Acréscimo sobre a tabela', moeda(a.acrescimo), a.extras ? 'Extra manual lançado: ' + moeda(a.extras) : (a.arredondamento ? 'Arredondamento: ' + moeda(a.arredondamento) : 'Sem extra lançado'), a.acrescimo ? 'aviso' : '')
+        indicador('Valor no Santri', a.valorSantri === null ? '—' : moeda(a.valorSantri), s ? 'Adicional manual · situação ' + (s.status || '—') : 'Manifesto não está no Santri importado', '', 'Adicional manual registrado no Santri para este manifesto.'),
+        indicador('Pago (planilha de frete)', a.valorPago === null ? '—' : moeda(a.valorPago), a.qtdPedidos + (a.qtdPedidos === 1 ? ' linha de pedido' : ' linhas de pedido'), '', 'Soma da coluna Valor Pago nas linhas deste manifesto.'),
+        indicador('Soma da tabela', moeda(a.tabela), a.valorRepetido ? 'sem contar ' + moeda(a.valorRepetido) + ' de pedidos repetidos' : 'entrega fixa · tonelada por peso', '', 'Soma da coluna VALOR dos pedidos (cada pedido contado uma vez).'),
+        indicador('Pago acima da tabela', moeda(a.acrescimo), a.extras ? 'Extra manual lançado: ' + moeda(a.extras) : (a.arredondamento ? 'Arredondamento: ' + moeda(a.arredondamento) : 'Sem extra lançado'), a.acrescimo ? 'aviso' : '', 'Diferença entre o valor pago e a soma da tabela, acima da folga de arredondamento.')
       ]),
-      relevantes.length ? SR.msg('aviso', 'Pontos de atenção', relevantes.map(function (x) { return x.texto; })) : null,
+      conferencias.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Outras conferências')].concat(conferencias.map(function (x) {
+        return h('div', { class: 'fr-achado' }, [selo(x.nivel === 'justificado' ? 'ok' : x.nivel === 'info' ? 'neutro' : x.nivel, x.rotulo, (rot(x.codigo) || {}).explicacao), h('span', {}, x.texto)]);
+      }))) : null,
       a.pedidos.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Pedidos e cálculo do frete')].concat(a.pedidos.map(function (p) {
         var calculo = p.tipo === 'TONELADA' ? (p.peso === null ? '—' : SR.inteiro(p.peso) + ' kg × ' + moeda(p.custo) + ' por tonelada') : (p.custo === null ? '—' : moeda(p.custo) + ' por ' + (p.tipo === 'ENTREGA' ? 'entrega' : (p.tipo || 'pedido').toLowerCase()));
         return h('div', { class: 'man' }, [
           h('div', { class: 'man-topo' }, [h('span', { class: 'man-numero' }, 'Pedido ' + (p.pedido || '—')), SR.selo('neutro', p.tipo || 'sem tipo'), h('span', { class: 'man-valor' }, p.valor === null ? '—' : moeda(p.valor))]),
-          p.rotuloSituacao ? h('div', { class: 'man-linha' }, [SR.selo(p.nivelSituacao, p.rotuloSituacao), h('span', {}, p.textoSituacao)]) : null,
-          h('div', { class: 'man-linha' }, [h('span', {}, calculo), p.data ? h('span', {}, SR.dataBr(p.data)) : null, h('span', {}, ['planilha ', celulaLink(o, p.linhaOrigem)])]),
+          p.rotuloSituacao ? h('div', { class: 'man-linha' }, [selo(p.nivelSituacao, p.rotuloSituacao, p.textoSituacao), h('span', {}, p.textoSituacao)]) : null,
+          h('div', { class: 'man-linha' }, [h('span', {}, calculo), p.data ? h('span', {}, SR.dataBr(p.data)) : null, h('span', {}, ['na planilha: ', celulaLink(o, p.linhaOrigem)])]),
           p.extra || p.motivo ? h('div', { class: 'man-linha' }, [p.extra ? h('span', {}, 'Extra manual ' + moeda(p.extra)) : null, p.motivo ? h('span', {}, 'Motivo: ' + p.motivo) : null]) : null,
           p.alertas.length ? h('div', { class: 'fr-alerta' }, p.alertas.join(' · ')) : null
         ]);
-      }).concat([h('p', { class: 'fr-alerta' }, 'Tabela: ENTREGA = custo por entrega · TONELADA = peso ÷ 1000 × custo · NOTURNA e INTER ESTADUAL = custo fixo. O Valor Pago é fechado à mão na planilha; diferenças até ' + moeda(SR.cfg && SR.cfg.toleranciaFrete != null ? SR.cfg.toleranciaFrete : 10) + ' contam como arredondamento.')]))) : null,
+      }).concat([h('p', { class: 'fr-alerta' }, 'Tabela: entrega = custo por entrega · tonelada = peso ÷ 1000 × custo · noturna e interestadual = valor fixo. O Valor Pago é fechado à mão na planilha; diferenças de até ' + moeda(SR.cfg && SR.cfg.toleranciaFrete != null ? SR.cfg.toleranciaFrete : 10) + ' contam como arredondamento.')]))) : null,
       s ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'No Santri'), h('dl', { class: 'dados' }, [
-        h('div', {}, [h('dt', {}, 'Cadastro'), h('dd', {}, s.cadastro || '—')]), h('div', {}, [h('dt', {}, 'Baixa'), h('dd', {}, s.baixa || '—')]),
-        h('div', {}, [h('dt', {}, 'Motorista'), h('dd', {}, s.motorista || '—')]), h('div', {}, [h('dt', {}, 'Veículo'), h('dd', {}, s.veiculo || '—')]),
+        h('div', {}, [h('dt', {}, 'Data de cadastro'), h('dd', {}, s.cadastro || '—')]), h('div', {}, [h('dt', {}, 'Data de baixa'), h('dd', {}, s.baixa || '—')]),
+        h('div', {}, [h('dt', {}, 'Motorista'), h('dd', {}, s.motorista || '—')]), h('div', {}, [h('dt', {}, 'Placa'), h('dd', {}, s.veiculo || '—')]),
         h('div', {}, [h('dt', {}, 'Entregas'), h('dd', {}, s.entregas === null || s.entregas === undefined ? '—' : String(s.entregas))]),
-        h('div', {}, [h('dt', {}, 'Origem do dado'), h('dd', {}, (s.arquivo || '—') + (s.linhaArquivo ? ' · linha ' + s.linhaArquivo : ''))])
+        h('div', {}, [h('dt', {}, 'Veio do arquivo'), h('dd', {}, (s.arquivo || '—') + (s.linhaArquivo ? ' · linha ' + s.linhaArquivo : ''))])
       ])]) : null,
-      d.notas.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'NFs que cobrem esta semana')].concat(d.notas.map(function (n) {
+      d.notas.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Notas fiscais que cobrem esta semana')].concat(d.notas.map(function (n) {
         return h('div', { class: 'fr-trilha' }, ['NF ' + n.numero + ' · ' + moeda(n.valor), h('small', {}, 'Período ' + SR.faixa(n.inicio, n.fim) + (n.arquivo ? ' · ' + n.arquivo : ''))]);
       }))) : null,
       Object.keys(d.pedidosEmOutros).length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Pedidos que também estão em outro manifesto')].concat(Object.keys(d.pedidosEmOutros).map(function (p) {
         return h('div', { class: 'fr-trilha' }, ['Pedido ' + p, h('small', {}, d.pedidosEmOutros[p].map(function (x) { return 'Manifesto ' + x.manifesto + (x.data ? ' em ' + SR.dataBr(x.data) : '') + (x.valor !== null ? ' (' + moeda(x.valor) + ')' : ''); }).join(' · '))]);
       }))) : null,
-      d.removidas.length ? SR.msg('aviso', 'Linhas que saíram da planilha de frete', d.removidas.map(function (r) { return 'Pedido ' + r.pedido + ' (' + moeda(r.valor) + ', pago ' + moeda(r.valorPago) + ') removido em ' + (r.removidoEm || '—'); })) : null,
-      info.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, 'Observações')].concat(info.map(function (x) { return h('div', { class: 'fr-trilha' }, x.texto); }))) : null,
-      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Histórico de alterações na planilha de frete')].concat(d.historico.length ? d.historico.map(function (x) {
-        return h('div', { class: 'fr-trilha' }, [h('b', {}, x.evento + (x.pedido ? ' · pedido ' + x.pedido : '')) , x.campo ? ' · ' + x.campo + ': ' + x.de + ' → ' + x.para : '', h('small', {}, x.quando + ' · ' + (x.usuario || '—') + ' · ' + x.sincronizacao)]);
-      }) : [h('p', { class: 'hist-meta' }, 'Nenhuma alteração registrada desde a primeira leitura.')]))
+      d.removidas.length ? SR.msg('aviso', 'Linhas que saíram da planilha de frete', d.removidas.map(function (r) { return 'Pedido ' + r.pedido + ' (tabela ' + moeda(r.valor) + ', pago ' + moeda(r.valorPago) + ') removido em ' + (r.removidoEm || '—'); })) : null,
+      blocoHistorico(d.manifesto)
     ];
   }
 
+  /** Abre o painel na hora (com o que já se sabe) e preenche quando os dados chegam; se já estavam em memória, é instantâneo. */
   function dossie(num) {
-    SR.chamar('dossieFrete', [num], 'Montando o dossiê…').then(function (d) {
-      SR.abrirPainel('Frete do manifesto ' + num, d.terceiro || (d.santri ? d.santri.motorista : 'Somente na planilha de frete'), blocoDossie(d));
-    }).catch(function (e) { SR.abrirModal('Não foi possível abrir', [SR.msg('erro', SR.erroServidor(e))], [SR.botao('Fechar', 'primario', SR.fecharModal)]); });
+    var minha = ++st.painel;
+    var esq = h('div', { class: 'fr-esq' }, [h('div', { class: 'barra-esq', style: 'width:60%' }), h('div', { class: 'barra-esq', style: 'width:90%' }), h('div', { class: 'barra-esq', style: 'width:75%' }), h('div', { class: 'barra-esq', style: 'width:40%' })]);
+    var item = st.dados && st.dados.itens.filter(function (i) { return i.manifesto === num; })[0];
+    SR.abrirPainel('Frete do manifesto ' + num, item ? item.terceiro : '', [esq]);
+    carregarDossie(num).then(function (d) {
+      if (minha !== st.painel || $('painel').classList.contains('oculto')) return;
+      var c = limpar($('painelCorpo'));
+      $('painelSub').textContent = d.terceiro || (d.santri ? d.santri.motorista : 'Somente na planilha de frete');
+      blocoDossie(d).forEach(function (el) { if (el) c.appendChild(el); });
+    }).catch(function (e) {
+      if (minha !== st.painel) return;
+      limpar($('painelCorpo')).appendChild(SR.msg('erro', 'Não foi possível abrir: ' + SR.erroServidor(e)));
+    });
   }
 
   // ── eventos ──────────────────────────────────────────────────────────────
@@ -262,7 +376,8 @@
       st.modo = modo; carregar();
     });
   });
-  $('frBusca').addEventListener('input', function () { st.busca = this.value; renderLista(); });
+  var timerBusca;
+  $('frBusca').addEventListener('input', function () { var v = this.value; clearTimeout(timerBusca); timerBusca = setTimeout(function () { st.busca = v; renderLista(); }, 120); });
   $('frIrData').addEventListener('change', function () {
     if (!this.value) return;
     if (st.modo === 'semana') st.inicio = SR.segunda(this.value); else st.mes = this.value.slice(0, 7);

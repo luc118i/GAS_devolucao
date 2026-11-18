@@ -286,6 +286,20 @@ function testarRegras() {
   igual('planilha de pedidos: filtra período e removidos', pl.map(function (x) { return x.pedido; }), ['10', '11']);
   igual('planilha de pedidos: terceiro e categoria', [pl[0].terceiro, pl[0].categoria, pl[0].situacao, pl[0].statusManifesto], ['Carlão', 'Escada / andar / vão', 'JUSTIFICADO', 'Confere']);
 
+  // ── nomes das classificações e casos de duplicidade ──
+  var codigosUsados = ['SEM_FRETE', 'SEM_SANTRI', 'FORA_DA_BASE', 'PEDIDO_REPETIDO', 'PAGAMENTO_DIVIDIDO', 'VALOR_PAGO_MULTIPLO', 'SEM_VALOR_PAGO', 'CANCELADO_COM_PAGAMENTO', 'VALOR_DIVERGENTE', 'ARREDONDAMENTO',
+    'ACRESCIMO_JUSTIFICADO', 'ACRESCIMO_COM_MOTIVO', 'ACRESCIMO_SEM_MOTIVO', 'PAGO_A_MENOS', 'TABELA_DIVERGE', 'PEDIDO_EM_OUTRO_MANIFESTO', 'EXTRA_SEM_MOTIVO', 'ENTREGAS_DIVERGEM', 'MOTORISTA_DIVERGE', 'DATA_DIVERGE', 'MANIFESTO_SUSPEITO', 'OK'];
+  igual('toda classificação tem nome e explicação', codigosUsados.filter(function (c) { return !ROTULOS_FRETE[c] || !ROTULOS_FRETE[c].rotulo || !ROTULOS_FRETE[c].explicacao || /^[A-Z_]+$/.test(ROTULOS_FRETE[c].rotulo); }), []);
+  igual('nenhum achado sai com o código no lugar do nome', auditarManifestoFrete(null, [fl({ valorPago: 100 }), fl({ pedido: '2', manifesto: 5 })], ctxF).achados.every(function (a) { return a.rotulo && !/^[A-Z_]+$/.test(a.rotulo); }), true);
+
+  // Caso real (manifesto 174903): os mesmos pedidos lançados duas vezes, com Valor Pago em duas linhas.
+  var dobro = [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 150 }), fl({ pedido: '2', valor: 50, custo: 50, custo: 50 }), fl({ pedido: '1', valor: 100, custo: 100, valorPago: 150 }), fl({ pedido: '2', valor: 50, custo: 50, custo: 50 })];
+  var ad = auditarManifestoFrete(mS(null), dobro, ctxF);
+  igual('duplicidade: pedido repetido no mesmo manifesto', [ad.status, ad.nivel, ad.valorRepetido, ad.tabela], ['PEDIDO_REPETIDO', 'erro', 150, 150]);
+  igual('duplicidade: não confunde com "valor pago múltiplo"', ad.achados.some(function (a) { return a.codigo === 'VALOR_PAGO_MULTIPLO'; }), false);
+  igual('pagamento dividido (soma bate com a tabela)', auditarManifestoFrete(mS(150), [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 60 }), fl({ pedido: '2', valor: 50, custo: 50, valorPago: 90 })], ctxF).status, 'OK');
+  igual('valor pago em duas linhas que não fecha', auditarManifestoFrete(mS(null), [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 200 }), fl({ pedido: '2', valor: 50, custo: 50, valorPago: 200 })], ctxF).achados.some(function (a) { return a.codigo === 'VALOR_PAGO_MULTIPLO'; }), true);
+
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);
   if (falhas.length) throw new Error(texto);

@@ -98,6 +98,11 @@ function criarAmbiente(inicial) {
     leves.forEach(x => { if (quer[x.manifesto] || (de && x.data >= de && x.data <= ate && x.situacao !== 'Removido')) alvo[x.manifesto] = true; });
     return leves.filter(x => alvo[x.manifesto]).map(x => Object.assign(clonar(base.fretes[x._linha - 2]), { _linha: x._linha }));
   };
+  ctx.repoLerManifestosLeves_ = () => base.manifestos.map((m, i) => ({ _linha: i + 2, manifesto: m.manifesto, semana: m.semana || '' }));
+  ctx.repoLerManifestosDe_ = (leves, de, ate, numeros) => {
+    const quer = {}; (numeros || []).forEach(n => { quer[n] = true; });
+    return leves.filter(x => quer[x.manifesto] || (de && x.semana >= de && x.semana <= ate)).map(x => Object.assign(clonar(base.manifestos[x._linha - 2]), { _linha: x._linha }));
+  };
   ctx.repoLerFreteHist_ = () => clonar(base.fretesHist);
   ctx.repoLerSincronizacoes_ = () => clonar(base.sincronizacoes);
   ctx.repoGravarFretes_ = (finais, hist, registro) => {

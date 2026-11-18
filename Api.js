@@ -45,7 +45,8 @@ function iniciar() {
     var pronto = repoPronto_();
     return {
       usuario: usuario_(), versao: CONFIG.VERSAO, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
-      campoValor: tituloCampo(CONFIG.CAMPO_VALOR), toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO
+      campoValor: tituloCampo(CONFIG.CAMPO_VALOR), toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO,
+      rotulosFrete: ROTULOS_FRETE, rotulosPedido: ROTULO_SITUACAO_PEDIDO, explicacaoPedido: EXPLICACAO_SITUACAO_PEDIDO
     };
   });
 }
@@ -244,6 +245,7 @@ function salvarNota(bruta) {
       var usuario = usuario_();
       var nota = Object.assign({}, p.n, { registradoEm: agoraTexto_(), usuario: usuario });
       repoGravarNota_(nota);
+      novaVersaoDados_();
       registrarLog_('NOTA REGISTRADA', usuario, JSON.stringify({ chave: nota.chave, valor: nota.valor, periodo: nota.inicio + ' a ' + nota.fim, status: p.conferencia && p.conferencia.status }));
       return { n: nota, avisos: p.avisos, conferencia: p.conferencia };
     } finally {
@@ -277,6 +279,8 @@ function comCache_(chave, calcular) {
   } catch (e) { /* grande demais ou sem cache: segue sem */ }
   return res;
 }
+
+function numerosDe_(leves) { var o = {}; leves.forEach(function (x) { o[x.manifesto] = true; }); return o; }
 
 function propriedadeScript_(chave, valor) {
   var p = PropertiesService.getScriptProperties();
@@ -359,10 +363,10 @@ function consultarFrete(de, ate) {
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
     if (!repoFretePronto_()) return { pronto: false };
     return comCache_('man_' + de + '_' + ate, function () {
-      var leves = repoLerFretesLeves_(), manifestos = repoLerManifestos_(), sincs = repoLerSincronizacoes_();
-      var doPeriodo = manifestos.filter(function (m) { return m.semana >= segundaDaSemana(de) && m.semana <= ate; }).map(function (m) { return m.manifesto; });
-      var fretes = repoLerFretesDe_(leves, de, ate, doPeriodo);
-      var res = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves);
+      var leves = repoLerFretesLeves_(), sincs = repoLerSincronizacoes_();
+      var mLeves = repoLerManifestosLeves_(), manifestos = repoLerManifestosDe_(mLeves, segundaDaSemana(de), ate, []);
+      var fretes = repoLerFretesDe_(leves, de, ate, manifestos.map(function (m) { return m.manifesto; }));
+      var res = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves, numerosDe_(mLeves));
       var ult = sincs[sincs.length - 1] || null;
       res.pronto = true;
       res.configurado = !!idPlanilhaFrete_();
@@ -386,10 +390,9 @@ function consultarPedidosFrete(de, ate) {
     if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
     exigirFrete_();
     return comCache_('ped_' + de + '_' + ate, function () {
-      var leves = repoLerFretesLeves_(), manifestos = repoLerManifestos_();
-      var doPeriodo = manifestos.filter(function (m) { return m.semana >= segundaDaSemana(de) && m.semana <= ate; }).map(function (m) { return m.manifesto; });
-      var fretes = repoLerFretesDe_(leves, de, ate, doPeriodo);
-      var aud = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves);
+      var leves = repoLerFretesLeves_(), mLeves = repoLerManifestosLeves_(), manifestos = repoLerManifestosDe_(mLeves, segundaDaSemana(de), ate, []);
+      var fretes = repoLerFretesDe_(leves, de, ate, manifestos.map(function (m) { return m.manifesto; }));
+      var aud = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves, numerosDe_(mLeves));
       var mapa = {};
       aud.itens.forEach(function (i) { mapa[i.manifesto] = { terceiro: i.terceiro, rotulo: i.rotulo, nivel: i.nivel }; });
       return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS };
@@ -406,51 +409,64 @@ function dossieFrete(manifesto) {
     exigirFrete_();
     var num = Math.round(Number(manifesto));
     if (!num) throw new Error('Informe o número do manifesto.');
-    var leves = repoLerFretesLeves_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_(), sincs = repoLerSincronizacoes_();
-    var compartilham = pedidosEmVariosManifestos(leves), envolvidos = [num];
-    leves.forEach(function (x) { if (x.manifesto === num && compartilham[x.pedido]) compartilham[x.pedido].forEach(function (n) { if (envolvidos.indexOf(n) < 0) envolvidos.push(n); }); });
-    var todos = repoLerFretesDe_(leves, '', '', envolvidos);
-    var doSantri = repoLerManifestos_().filter(function (m) { return m.manifesto === num; });
-    var m = doSantri.filter(function (x) { return !ehCancelado(x.status); })[0] || doSantri[0] || null;
-    var linhas = todos.filter(function (l) { return l.manifesto === num && l.situacao !== 'Removido'; });
-    var removidas = todos.filter(function (l) { return l.manifesto === num && l.situacao === 'Removido'; });
-    if (!m && !linhas.length && !removidas.length) throw new Error('Manifesto ' + num + ' não existe no Santri importado nem na planilha de frete.');
+    return comCache_('dos_' + num, function () {
+      var leves = repoLerFretesLeves_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_(), sincs = repoLerSincronizacoes_();
+      var compartilham = pedidosEmVariosManifestos(leves), envolvidos = [num];
+      leves.forEach(function (x) { if (x.manifesto === num && compartilham[x.pedido]) compartilham[x.pedido].forEach(function (n) { if (envolvidos.indexOf(n) < 0) envolvidos.push(n); }); });
+      var todos = repoLerFretesDe_(leves, '', '', envolvidos);
+      var doSantri = repoLerManifestosDe_(repoLerManifestosLeves_(), '', '', [num]);
+      var m = doSantri.filter(function (x) { return !ehCancelado(x.status); })[0] || doSantri[0] || null;
+      var linhas = todos.filter(function (l) { return l.manifesto === num && l.situacao !== 'Removido'; });
+      var removidas = todos.filter(function (l) { return l.manifesto === num && l.situacao === 'Removido'; });
+      if (!m && !linhas.length && !removidas.length) throw new Error('Manifesto ' + num + ' não existe no Santri importado nem na planilha de frete.');
 
-    var idx = indexarTerceiros(terceiros), t = m ? vincularTerceiro(m, idx).terceiro : null;
-    var emVarios = compartilham, outros = {};
-    linhas.forEach(function (l) { if (emVarios[l.pedido]) outros[l.pedido] = emVarios[l.pedido].filter(function (x) { return x !== num; }); });
-    var dia = m ? dataHoraBR(m.cadastro) : null, dataRef = dia && !dia.invalida ? dia.iso : (linhas[0] ? linhas[0].data : '');
-    var cob = intervalosCobertos_(importacoes, null).some(function (r) { return dataRef >= r.de && dataRef <= r.ate; });
-    var auditoria = auditarManifestoFrete(m, linhas, { pedidoEmOutros: outros, terceiro: t, baseCobre: cob });
-    auditoria.pedidos.forEach(function (p, i) { var av = avaliarPedidoFrete(linhas[i]); p.situacao = av.situacao; p.rotuloSituacao = av.rotulo; p.nivelSituacao = av.nivel; p.textoSituacao = av.texto; });
+      var idx = indexarTerceiros(terceiros), t = m ? vincularTerceiro(m, idx).terceiro : null;
+      var emVarios = compartilham, outros = {};
+      linhas.forEach(function (l) { if (emVarios[l.pedido]) outros[l.pedido] = emVarios[l.pedido].filter(function (x) { return x !== num; }); });
+      var dia = m ? dataHoraBR(m.cadastro) : null, dataRef = dia && !dia.invalida ? dia.iso : (linhas[0] ? linhas[0].data : '');
+      var cob = intervalosCobertos_(importacoes, null).some(function (r) { return dataRef >= r.de && dataRef <= r.ate; });
+      var auditoria = auditarManifestoFrete(m, linhas, { pedidoEmOutros: outros, terceiro: t, baseCobre: cob });
+      auditoria.pedidos.forEach(function (p, i) { var av = avaliarPedidoFrete(linhas[i]); p.situacao = av.situacao; p.rotuloSituacao = av.rotulo; p.nivelSituacao = av.nivel; p.textoSituacao = av.texto; });
 
-    var pedidosOutros = {};
-    Object.keys(outros).forEach(function (p) {
-      pedidosOutros[p] = outros[p].map(function (n) {
-        var ls = todos.filter(function (l) { return l.manifesto === n && l.pedido === p && l.situacao !== 'Removido'; });
-        return { manifesto: n, data: ls[0] ? ls[0].data : '', valor: ls[0] ? ls[0].valor : null };
+      var pedidosOutros = {};
+      Object.keys(outros).forEach(function (p) {
+        pedidosOutros[p] = outros[p].map(function (n) {
+          var ls = todos.filter(function (l) { return l.manifesto === n && l.pedido === p && l.situacao !== 'Removido'; });
+          return { manifesto: n, data: ls[0] ? ls[0].data : '', valor: ls[0] ? ls[0].valor : null };
+        });
       });
+
+      var notas = [];
+      if (t) {
+        var alvo = normalizar(t.apelido), semana = m && m.semana ? m.semana : dataRef ? segundaDaSemana(dataRef) : '';
+        repoNotasPronto_() && repoLerNotas_().forEach(function (n) {
+          if (normalizar(n.terceiro) === alvo && semana && n.inicio <= semana && n.fim >= semana) notas.push({ numero: n.numero, emissao: n.emissao, valor: n.valor, inicio: n.inicio, fim: n.fim, arquivo: n.arquivo });
+        });
+      }
+      return {
+        manifesto: num, auditoria: auditoria, terceiro: t ? t.apelido : '',
+        santri: m ? {
+          empresa: m.empresa, status: m.status, cadastro: m.cadastro, baixa: m.baixa, motorista: m.motorista, veiculo: m.veiculo, valor: m[CONFIG.CAMPO_VALOR],
+          campoValor: tituloCampo(CONFIG.CAMPO_VALOR), entregas: m.qtdEntregas, enderecos: m.qtdEnderecos, importacao: m.importacao, arquivo: m.arquivo, linhaArquivo: m.linhaArquivo
+        } : null,
+        removidas: removidas.map(function (l) { return { pedido: l.pedido, valor: l.valor, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, removidoEm: l.alteradoEm }; }),
+        pedidosEmOutros: pedidosOutros, notas: notas, origem: origemFrete_(sincs)
+      };
     });
+  });
+}
 
-    var notas = [];
-    if (t) {
-      var alvo = normalizar(t.apelido), semana = m && m.semana ? m.semana : dataRef ? segundaDaSemana(dataRef) : '';
-      repoNotasPronto_() && repoLerNotas_().forEach(function (n) {
-        if (normalizar(n.terceiro) === alvo && semana && n.inicio <= semana && n.fim >= semana) notas.push({ numero: n.numero, emissao: n.emissao, valor: n.valor, inicio: n.inicio, fim: n.fim, arquivo: n.arquivo });
-      });
-    }
-    var historico = repoLerFreteHist_().filter(function (h) { return h.manifesto === num; })
-      .sort(function (a, b) { return chaveDataHora_(b.quando) < chaveDataHora_(a.quando) ? -1 : 1; }).slice(0, 100);
-
-    return {
-      manifesto: num, auditoria: auditoria, terceiro: t ? t.apelido : '',
-      santri: m ? {
-        empresa: m.empresa, status: m.status, cadastro: m.cadastro, baixa: m.baixa, motorista: m.motorista, veiculo: m.veiculo, valor: m[CONFIG.CAMPO_VALOR],
-        campoValor: tituloCampo(CONFIG.CAMPO_VALOR), entregas: m.qtdEntregas, enderecos: m.qtdEnderecos, importacao: m.importacao, arquivo: m.arquivo, linhaArquivo: m.linhaArquivo
-      } : null,
-      removidas: removidas.map(function (l) { return { pedido: l.pedido, valor: l.valor, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, removidoEm: l.alteradoEm }; }),
-      pedidosEmOutros: pedidosOutros, notas: notas, historico: historico, origem: origemFrete_(sincs)
-    };
+/** Histórico de alterações de um manifesto na planilha de frete. Carregado só quando a pessoa pede (a aba cresce a cada sincronização). */
+function historicoFrete(manifesto) {
+  return api_('historicoFrete', function () {
+    exigirFrete_();
+    var num = Math.round(Number(manifesto));
+    if (!num) throw new Error('Informe o número do manifesto.');
+    return comCache_('his_' + num, function () {
+      var lista = repoLerFreteHist_().filter(function (h) { return h.manifesto === num; })
+        .sort(function (a, b) { return chaveDataHora_(b.quando) < chaveDataHora_(a.quando) ? -1 : 1; }).slice(0, 100);
+      return { manifesto: num, historico: lista };
+    });
   });
 }
 

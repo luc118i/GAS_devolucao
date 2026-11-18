@@ -194,8 +194,20 @@ function tarifaVigente(iso) {
 }
 
 var ROTULO_SITUACAO_PEDIDO = {
-  NA_TABELA: 'Na tabela', JUSTIFICADO: 'Acima da base, justificado', SEM_JUSTIFICATIVA: 'Acima da base, sem justificativa', ACIMA_DO_TETO: 'Acima do teto',
-  ABAIXO_DA_BASE: 'Abaixo da base', ESPECIAL: 'Tipo especial', SEM_TARIFA: 'Sem tarifa na data', SEM_CUSTO: 'Sem custo informado'
+  NA_TABELA: 'Na tabela', JUSTIFICADO: 'Acima da base, com motivo', SEM_JUSTIFICATIVA: 'Acima da base, sem motivo', ACIMA_DO_TETO: 'Acima do teto (R$ 150)',
+  ABAIXO_DA_BASE: 'Abaixo da base', ESPECIAL: 'Valor fixo (noturna / interestadual)', SEM_TARIFA: 'Anterior à tarifa atual', SEM_CUSTO: 'Custo não informado'
+};
+
+/** Explicação de cada justificativa de pedido, para a tela. `nivel`: erro = problema, ok = sem pendência, neutro = informativo. */
+var EXPLICACAO_SITUACAO_PEDIDO = {
+  NA_TABELA: 'O custo do pedido é igual à tarifa (tonelada R$ 110; entrega R$ 95).',
+  JUSTIFICADO: 'A entrega custa mais que a base de R$ 95 (distância ou dificuldade) e a coluna Motivo explica o porquê.',
+  SEM_JUSTIFICATIVA: 'O custo está acima da tarifa e a coluna Motivo está vazia. Precisa de justificativa.',
+  ACIMA_DO_TETO: 'A entrega custa mais que R$ 150, o limite normal. Exige atenção mesmo com motivo.',
+  ABAIXO_DA_BASE: 'O custo é menor que a tarifa (por exemplo, entregas simples de R$ 55). Não exige justificativa.',
+  ESPECIAL: 'Entregas noturnas e interestaduais têm valor fixo e não seguem a tarifa de tonelada e entrega.',
+  SEM_TARIFA: 'A data do pedido é anterior à tarifa cadastrada (a partir de 01/09/2026): não há regra para conferir.',
+  SEM_CUSTO: 'O pedido não tem o custo da tabela (coluna "Custo por").'
 };
 
 /**
@@ -247,19 +259,40 @@ function listarPedidosFrete(fretes, porManifesto, de, ate) {
 
 var GRAVIDADE_FRETE = { erro: 3, aviso: 2, justificado: 1, info: 0 };
 
-var ROTULO_STATUS_FRETE = {
-  OK: 'Confere',
-  ACRESCIMO_JUSTIFICADO: 'Acréscimo justificado',
-  ACRESCIMO_COM_MOTIVO: 'Acréscimo com motivo',
-  ACRESCIMO_SEM_MOTIVO: 'Acréscimo sem justificativa',
-  PAGO_A_MENOS: 'Pago abaixo da tabela',
-  VALOR_DIVERGENTE: 'Valor diverge do Santri',
-  SEM_FRETE: 'Sem lançamento de frete',
-  SEM_SANTRI: 'Não está no Santri',
-  SEM_VALOR_PAGO: 'Sem valor pago',
-  CANCELADO_COM_PAGAMENTO: 'Cancelado com pagamento',
-  FORA_DA_BASE: 'Fora do período importado'
+/**
+ * Dicionário único das classificações da auditoria: nome curto para a tag e explicação em linguagem simples.
+ * `nivel` é o padrão (cada conferência pode ajustar): erro = problema, aviso = revisar, info = informativo, ok = sem pendência.
+ */
+var ROTULOS_FRETE = {
+  OK: { rotulo: 'Confere', nivel: 'ok', explicacao: 'O valor pago bate com a soma da tabela (diferença só de arredondamento) e, quando o manifesto do Santri está importado, com o Adicional manual.' },
+  ACRESCIMO_JUSTIFICADO: { rotulo: 'Acréscimo justificado', nivel: 'ok', explicacao: 'Foi pago mais do que a tabela, e o Extra manual cobre a diferença e tem motivo escrito.' },
+  ACRESCIMO_COM_MOTIVO: { rotulo: 'Acréscimo com motivo, valor não fecha', nivel: 'aviso', explicacao: 'Foi pago mais do que a tabela e existe um motivo escrito, mas o Extra manual lançado não explica toda a diferença.' },
+  ACRESCIMO_SEM_MOTIVO: { rotulo: 'Acréscimo sem motivo', nivel: 'erro', explicacao: 'Foi pago mais do que a tabela e nenhum motivo foi registrado. Precisa de justificativa.' },
+  PAGO_A_MENOS: { rotulo: 'Pago abaixo da tabela', nivel: 'aviso', explicacao: 'O valor pago é menor que a soma da tabela, além da folga de arredondamento. Pode ser desconto combinado ou falta de pagamento.' },
+  VALOR_DIVERGENTE: { rotulo: 'Valor diferente do Santri', nivel: 'erro', explicacao: 'O Valor Pago na planilha de frete não é igual ao Adicional manual do mesmo manifesto no Santri.' },
+  PEDIDO_REPETIDO: { rotulo: 'Pedido lançado em duplicidade', nivel: 'erro', explicacao: 'O mesmo pedido aparece mais de uma vez dentro do mesmo manifesto. A soma da tabela fica inflada e, se o Valor Pago também foi lançado duas vezes, pode ter havido pagamento em dobro.' },
+  SEM_FRETE: { rotulo: 'Frete não lançado', nivel: 'erro', explicacao: 'O manifesto existe no Santri, mas nenhum pedido dele foi lançado na planilha de frete. Se ainda não foi baixado, é normal.' },
+  SEM_SANTRI: { rotulo: 'Não está no Santri', nivel: 'aviso', explicacao: 'Há frete lançado, mas o manifesto não aparece no relatório do Santri importado para essa data. Pode ser número digitado errado ou relatório incompleto.' },
+  SEM_VALOR_PAGO: { rotulo: 'Valor pago não informado', nivel: 'aviso', explicacao: 'Os pedidos estão lançados, mas a coluna Valor Pago está vazia.' },
+  CANCELADO_COM_PAGAMENTO: { rotulo: 'Cancelado, mas com pagamento', nivel: 'erro', explicacao: 'O manifesto foi cancelado no Santri e mesmo assim há valor pago na planilha de frete.' },
+  FORA_DA_BASE: { rotulo: 'Santri não importado', nivel: 'neutro', explicacao: 'Nenhum relatório do Santri importado cobre essa data, então não dá para conferir este manifesto. Importe o relatório do período.' },
+  VALOR_PAGO_MULTIPLO: { rotulo: 'Valor pago em mais de uma linha', nivel: 'aviso', explicacao: 'O Valor Pago aparece em mais de uma linha do manifesto e a soma não bate com a tabela. Confira se não foi pago duas vezes.' },
+  PAGAMENTO_DIVIDIDO: { rotulo: 'Pagamento dividido', nivel: 'info', explicacao: 'O Valor Pago está em mais de uma linha, mas a soma bate com a tabela: provavelmente foi pago em partes.' },
+  TABELA_DIVERGE: { rotulo: 'Tabela fora do cálculo', nivel: 'aviso', explicacao: 'O Valor da tabela de um pedido difere do cálculo (entrega = custo fixo; tonelada = peso ÷ 1000 × custo).' },
+  PEDIDO_EM_OUTRO_MANIFESTO: { rotulo: 'Pedido em outro manifesto', nivel: 'info', explicacao: 'O mesmo pedido também foi lançado em outro manifesto. Pode ser nova tentativa de entrega, ou cobrança em duplicidade.' },
+  EXTRA_SEM_MOTIVO: { rotulo: 'Extra manual sem motivo', nivel: 'info', explicacao: 'Há Extra manual lançado em um pedido, mas a coluna Motivo está vazia.' },
+  ENTREGAS_DIVERGEM: { rotulo: 'Nº de entregas diferente do Santri', nivel: 'info', explicacao: 'O Santri registra uma quantidade de entregas diferente da quantidade de pedidos lançados na planilha de frete.' },
+  MOTORISTA_DIVERGE: { rotulo: 'Motorista diferente do Santri', nivel: 'info', explicacao: 'O nome do motorista na planilha de frete não combina com o do Santri.' },
+  DATA_DIVERGE: { rotulo: 'Data diferente do Santri', nivel: 'info', explicacao: 'A data do pedido na planilha de frete e a data de cadastro no Santri estão a mais de 2 dias de distância.' },
+  MANIFESTO_SUSPEITO: { rotulo: 'Número de manifesto estranho', nivel: 'info', explicacao: 'O número do manifesto está fora do padrão (6 dígitos): possível erro de digitação.' },
+  ARREDONDAMENTO: { rotulo: 'Diferença de arredondamento', nivel: 'info', explicacao: 'O valor pago difere da tabela por poucos reais, dentro da folga de arredondamento (o valor é fechado à mão).' }
 };
+
+var ROTULO_STATUS_FRETE = (function () {
+  var o = {};
+  Object.keys(ROTULOS_FRETE).forEach(function (k) { o[k] = ROTULOS_FRETE[k].rotulo; });
+  return o;
+})();
 
 function nomeSemTitulo_(s) { return normalizar(s).replace(/\b(DE|DA|DO|DOS|DAS)\b/g, '').replace(/\s+/g, ' ').trim(); }
 
@@ -285,26 +318,38 @@ function auditarManifestoFrete(m, linhas, ctx) {
   var tol = ctx.tolerancia != null ? ctx.tolerancia : CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
   var tolValor = ctx.toleranciaValor != null ? ctx.toleranciaValor : CONFIG.FRETE.TOLERANCIA_VALOR;
   var achados = [];
-  var achar = function (codigo, nivel, texto) { achados.push({ codigo: codigo, nivel: nivel, texto: texto }); };
+  var achar = function (codigo, nivel, texto) { achados.push({ codigo: codigo, rotulo: ROTULOS_FRETE[codigo] ? ROTULOS_FRETE[codigo].rotulo : codigo, nivel: nivel, texto: texto }); };
   var num = m ? m.manifesto : (linhas[0] ? linhas[0].manifesto : null);
 
   var soma = function (campo) { return arredondar2(linhas.reduce(function (s, l) { return s + (typeof l[campo] === 'number' ? l[campo] : 0); }, 0)); };
   var comValor = linhas.filter(function (l) { return typeof l.valorPago === 'number'; });
   var valorPago = comValor.length ? soma('valorPago') : null;
-  var tabela = soma('valor'), extras = soma('extra');
+  var tabelaBruta = soma('valor'), extras = soma('extra');
   var motivos = [];
   linhas.forEach(function (l) { if (l.motivo && motivos.indexOf(l.motivo) < 0) motivos.push(l.motivo); });
 
-  var pedidos = linhas.map(function (l) {
+  // Pedido que aparece mais de uma vez no mesmo manifesto: a tabela conta só a primeira ocorrência.
+  var vistos = {}, repetidos = [], valorRepetido = 0, ehRepetida = [];
+  linhas.forEach(function (l, i) {
+    ehRepetida[i] = false;
+    if (!l.pedido) return;
+    if (vistos[l.pedido]) { ehRepetida[i] = true; valorRepetido += typeof l.valor === 'number' ? l.valor : 0; if (repetidos.indexOf(l.pedido) < 0) repetidos.push(l.pedido); }
+    else vistos[l.pedido] = true;
+  });
+  valorRepetido = arredondar2(valorRepetido);
+  var tabela = arredondar2(tabelaBruta - valorRepetido);
+
+  var pedidos = linhas.map(function (l, i) {
     var calc = valorDaTabela(l.tipo, l.peso, l.custo), alertas = [];
-    if (calc !== null && typeof l.valor === 'number' && Math.abs(calc - l.valor) > 0.02) alertas.push('Valor da tabela (' + moedaBR_(l.valor) + ') não bate com o cálculo ' + l.tipo.toLowerCase() + ' (' + moedaBR_(calc) + ')');
+    if (ehRepetida[i]) alertas.push({ codigo: 'PEDIDO_REPETIDO', texto: 'Pedido repetido neste manifesto' });
+    if (calc !== null && typeof l.valor === 'number' && Math.abs(calc - l.valor) > 0.02) alertas.push({ codigo: 'TABELA_DIVERGE', texto: 'Valor da tabela (' + moedaBR_(l.valor) + ') difere do cálculo ' + l.tipo.toLowerCase() + ' (' + moedaBR_(calc) + ')' });
     if (l.pedido && ctx.pedidoEmOutros && ctx.pedidoEmOutros[l.pedido] && ctx.pedidoEmOutros[l.pedido].length) {
-      alertas.push('Pedido também aparece no(s) manifesto(s) ' + ctx.pedidoEmOutros[l.pedido].join(', '));
+      alertas.push({ codigo: 'PEDIDO_EM_OUTRO_MANIFESTO', texto: 'Pedido também está no(s) manifesto(s) ' + ctx.pedidoEmOutros[l.pedido].join(', ') });
     }
-    if (typeof l.extra === 'number' && l.extra !== 0 && !l.motivo) alertas.push('Extra manual sem motivo');
+    if (typeof l.extra === 'number' && l.extra !== 0 && !l.motivo) alertas.push({ codigo: 'EXTRA_SEM_MOTIVO', texto: 'Extra manual sem motivo' });
     return {
       pedido: l.pedido, data: l.data, tipo: l.tipo, peso: l.peso, custo: l.custo, valor: l.valor, valorCalculado: calc, extra: l.extra,
-      motivo: l.motivo, motorista: l.motorista, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, alertas: alertas
+      motivo: l.motivo, motorista: l.motorista, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, repetido: ehRepetida[i], alertas: alertas
     };
   });
 
@@ -317,39 +362,55 @@ function auditarManifestoFrete(m, linhas, ctx) {
       ? 'Manifesto baixado no Santri' + (valorSantri !== null ? ' (' + moedaBR_(valorSantri) + ')' : '') + ' sem nenhum pedido lançado na planilha de frete.'
       : 'Manifesto ainda não baixado e sem pedido na planilha de frete: normal se ainda está em rota.');
   } else if (!m) {
-    if (ctx.baseCobre) achar('SEM_SANTRI', 'aviso', 'Está na planilha de frete (' + moedaBR_(valorPago || 0) + ') mas não existe no Santri importado para esse período: número digitado errado ou relatório incompleto.');
+    if (ctx.baseCobre) achar('SEM_SANTRI', 'aviso', 'Está na planilha de frete (' + moedaBR_(valorPago || 0) + '), mas não existe no Santri importado para esse período: número digitado errado ou relatório incompleto.');
     else achar('FORA_DA_BASE', 'info', 'Nenhum relatório do Santri importado cobre a data deste manifesto: não dá para conferir.');
   }
 
   if (linhas.length) {
-    // 2. Valor pago × Adicional manual do Santri
-    if (comValor.length > 1) achar('VALOR_PAGO_MULTIPLO', 'aviso', 'Há ' + comValor.length + ' células de Valor Pago neste manifesto (somadas: ' + moedaBR_(valorPago) + '). Confira se não foi pago em dobro.');
+    // 2. Pedido lançado duas vezes no mesmo manifesto
+    if (repetidos.length) {
+      achar('PEDIDO_REPETIDO', 'erro', (repetidos.length === 1 ? 'O pedido ' : 'Os pedidos ') + repetidos.join(', ') + (repetidos.length === 1 ? ' aparece' : ' aparecem') + ' mais de uma vez neste manifesto: ' +
+        ehRepetida.filter(Boolean).length + ' linha(s) repetida(s), ' + moedaBR_(valorRepetido) + ' da tabela contados em dobro' + (comValor.length > 1 ? ' e Valor Pago lançado em ' + comValor.length + ' linhas (somado: ' + moedaBR_(valorPago) + '). Confira se não houve pagamento em dobro' : '') + '. A conferência abaixo ignora as repetições.');
+    }
+
+    // 3. Valor pago × Adicional manual do Santri
+    if (comValor.length > 1 && !repetidos.length) {
+      if (Math.abs(valorPago - tabela) <= tol) achar('PAGAMENTO_DIVIDIDO', 'info', 'O Valor Pago está em ' + comValor.length + ' linhas (somado: ' + moedaBR_(valorPago) + ') e a soma bate com a tabela: provável pagamento em partes.');
+      else achar('VALOR_PAGO_MULTIPLO', 'aviso', 'O Valor Pago está em ' + comValor.length + ' linhas (somado: ' + moedaBR_(valorPago) + ') e não bate com a tabela (' + moedaBR_(tabela) + '). Confira se não foi pago duas vezes.');
+    }
     if (valorPago === null) achar('SEM_VALOR_PAGO', baixado || !m ? 'aviso' : 'info', 'Os pedidos estão na planilha de frete, mas nenhum tem Valor Pago.');
     if (cancelado && valorPago) achar('CANCELADO_COM_PAGAMENTO', 'erro', 'Manifesto cancelado no Santri, mas a planilha de frete registra ' + moedaBR_(valorPago) + ' pagos.');
     if (m && !cancelado && valorPago !== null && baixado) {
       if (valorSantri === null) achar('VALOR_DIVERGENTE', 'aviso', 'O Santri não tem ' + tituloCampo(CONFIG.CAMPO_VALOR) + ' neste manifesto, mas a planilha pagou ' + moedaBR_(valorPago) + '.');
       else if (Math.abs(valorSantri - valorPago) > tolValor) {
-        achar('VALOR_DIVERGENTE', 'erro', tituloCampo(CONFIG.CAMPO_VALOR) + ' no Santri: ' + moedaBR_(valorSantri) + ' · Valor Pago na planilha: ' + moedaBR_(valorPago) + ' (diferença ' + moedaBR_(valorPago - valorSantri) + ').');
+        achar('VALOR_DIVERGENTE', 'erro', tituloCampo(CONFIG.CAMPO_VALOR) + ' no Santri: ' + moedaBR_(valorSantri) + ' · Valor Pago na planilha: ' + moedaBR_(valorPago) + ' (diferença de ' + moedaBR_(valorPago - valorSantri) + ').');
       }
     }
 
-    // 3. Valor pago × tabela: arredondamento, acréscimo (e a justificativa) ou pago a menos
+    // 4. Valor pago × tabela: arredondamento, acréscimo (e a justificativa) ou pago a menos
     if (valorPago !== null && !cancelado) {
       var residual = arredondar2(valorPago - tabela);
       if (Math.abs(residual) <= tol) {
-        if (Math.abs(residual) > 0.005) achar('ARREDONDAMENTO', 'info', 'Valor pago ' + (residual > 0 ? 'acima' : 'abaixo') + ' da tabela em ' + moedaBR_(Math.abs(residual)) + ': dentro da tolerância de arredondamento (' + moedaBR_(tol) + ').');
+        if (Math.abs(residual) > 0.005) achar('ARREDONDAMENTO', 'info', 'Valor pago ' + (residual > 0 ? 'acima' : 'abaixo') + ' da tabela em ' + moedaBR_(Math.abs(residual)) + ': dentro da folga de arredondamento (' + moedaBR_(tol) + ').');
       } else if (residual > 0) {
         var cobre = extras > 0 && Math.abs(residual - extras) <= tol, temMotivo = motivos.length > 0;
-        if (cobre && temMotivo) achar('ACRESCIMO_JUSTIFICADO', 'justificado', 'Pago ' + moedaBR_(residual) + ' acima da tabela, coberto pelo Extra Manual (' + moedaBR_(extras) + '). Motivo: ' + motivos.join('; ') + '.');
-        else if (temMotivo) achar('ACRESCIMO_COM_MOTIVO', 'aviso', 'Pago ' + moedaBR_(residual) + ' acima da tabela' + (extras > 0 ? ', mas o Extra Manual lançado é ' + moedaBR_(extras) + ' (faltam ' + moedaBR_(residual - extras) + ' para fechar)' : ' sem Extra Manual lançado') + '. Há motivo escrito: ' + motivos.join('; ') + '.');
-        else achar('ACRESCIMO_SEM_MOTIVO', 'erro', 'Pago ' + moedaBR_(residual) + ' acima da tabela (' + moedaBR_(tabela) + ') sem motivo registrado' + (extras > 0 ? ' (Extra Manual de ' + moedaBR_(extras) + ' sem motivo)' : '') + '.');
+        if (cobre && temMotivo) achar('ACRESCIMO_JUSTIFICADO', 'justificado', 'Pago ' + moedaBR_(residual) + ' acima da tabela, coberto pelo Extra manual (' + moedaBR_(extras) + '). Motivo: ' + motivos.join('; ') + '.');
+        else if (temMotivo) achar('ACRESCIMO_COM_MOTIVO', 'aviso', 'Pago ' + moedaBR_(residual) + ' acima da tabela' + (extras > 0 ? ', mas o Extra manual lançado é ' + moedaBR_(extras) + ' (faltam ' + moedaBR_(residual - extras) + ' para fechar)' : ' sem Extra manual lançado') + '. Motivo escrito: ' + motivos.join('; ') + '.');
+        else achar('ACRESCIMO_SEM_MOTIVO', 'erro', 'Pago ' + moedaBR_(residual) + ' acima da tabela (' + moedaBR_(tabela) + ') sem motivo registrado' + (extras > 0 ? ' (há Extra manual de ' + moedaBR_(extras) + ', também sem motivo)' : '') + '.');
       } else {
-        achar('PAGO_A_MENOS', 'aviso', 'Pago ' + moedaBR_(-residual) + ' abaixo da tabela (' + moedaBR_(tabela) + ')' + (motivos.length ? '. Motivo: ' + motivos.join('; ') : '') + '.');
+        achar('PAGO_A_MENOS', 'aviso', 'Pago ' + moedaBR_(-residual) + ' abaixo da tabela (' + moedaBR_(tabela) + ')' + (motivos.length ? '. Motivo escrito: ' + motivos.join('; ') : '') + '.');
       }
     }
 
-    // 4. Cruzamentos de apoio
-    pedidos.forEach(function (p) { p.alertas.forEach(function (a) { achar(/não bate com o cálculo/.test(a) ? 'TABELA_DIVERGE' : /também aparece/.test(a) ? 'PEDIDO_EM_OUTRO_MANIFESTO' : 'EXTRA_SEM_MOTIVO', /não bate/.test(a) ? 'aviso' : 'info', 'Pedido ' + p.pedido + ': ' + a + '.'); }); });
+    // 5. Cruzamentos de apoio
+    var vistoAlerta = {};
+    pedidos.forEach(function (p) {
+      p.alertas.forEach(function (a) {
+        if (a.codigo === 'PEDIDO_REPETIDO') return; // já descrito acima, uma vez só
+        var k = a.codigo + '|' + p.pedido; if (vistoAlerta[k]) return; vistoAlerta[k] = true;
+        achar(a.codigo, ROTULOS_FRETE[a.codigo].nivel, 'Pedido ' + p.pedido + ': ' + a.texto + '.');
+      });
+    });
     if (m) {
       var distintos = {};
       linhas.forEach(function (l) { if (l.pedido) distintos[l.pedido] = true; });
@@ -380,16 +441,17 @@ function auditarManifestoFrete(m, linhas, ctx) {
   var arred = achados.filter(function (a) { return a.codigo === 'ARREDONDAMENTO'; })[0];
   var textoResumo = principal && principal.nivel !== 'info' ? principal.texto
     : fora ? achados.filter(function (a) { return a.codigo === 'FORA_DA_BASE'; })[0].texto
-    : arred ? arred.texto : 'Valor pago confere com a tabela' + (valorSantri !== null ? ' e com o Santri' : '') + '.';
+    : arred ? arred.texto : 'O valor pago confere com a tabela' + (valorSantri !== null ? ' e com o Santri' : '') + '.';
   var difPaga = valorPago !== null && !cancelado ? arredondar2(valorPago - tabela) : 0;
-  var acrescimo = difPaga > tol ? difPaga : 0;          // só o que passa da tolerância é acréscimo
+  var acrescimo = difPaga > tol ? difPaga : 0;          // só o que passa da folga de arredondamento é acréscimo
   var arredondamento = Math.abs(difPaga) <= tol ? difPaga : 0;
 
+  pedidos.forEach(function (p) { p.alertas = p.alertas.map(function (x) { return x.texto; }); });
   return {
-    manifesto: num, status: status, rotulo: ROTULO_STATUS_FRETE[status] || status, nivel: nivel,
+    manifesto: num, status: status, rotulo: ROTULO_STATUS_FRETE[status] || status, explicacao: ROTULOS_FRETE[status] ? ROTULOS_FRETE[status].explicacao : '', nivel: nivel,
     resumo: textoResumo,
     achados: achados, pedidos: pedidos, motivos: motivos,
-    valorSantri: valorSantri, valorPago: valorPago, tabela: tabela, extras: extras, acrescimo: acrescimo, arredondamento: arredondamento,
+    valorSantri: valorSantri, valorPago: valorPago, tabela: tabela, extras: extras, acrescimo: acrescimo, arredondamento: arredondamento, valorRepetido: valorRepetido,
     residual: valorPago !== null ? arredondar2(valorPago - tabela) : null,
     qtdPedidos: linhas.length, statusSantri: m ? m.status : '', cancelado: cancelado
   };
@@ -415,9 +477,10 @@ function pedidosEmVariosManifestos(fretes) {
  * @param {Object[]} fretes      APP_FRETES
  * @param {Object[]} terceiros   cadastro
  * @param {Object[]} importacoes histórico (cobertura do Santri)
+ * @param {Object} [numerosSantri] mapa dos números de manifesto de toda a base do Santri (evita ler a base inteira)
  * @param {Object[]} [todosLeves] manifesto, pedido e situação de toda a base (para achar pedido em mais de um manifesto)
  */
-function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate, todosLeves) {
+function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate, todosLeves, numerosSantri) {
   var idx = indexarTerceiros(terceiros);
   var ativos = fretes.filter(function (l) { return l.situacao !== 'Removido'; });
   var porManifesto = {};
@@ -451,12 +514,12 @@ function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate
     var linhas = porManifesto[k];
     var datas = linhas.map(function (l) { return l.data; }).filter(String).sort();
     if (!datas.length || datas[0] < de || datas[0] > ate) return;
-    var existeFora = manifestos.some(function (m) { return m.manifesto === num; }); // está no Santri, mas em outra semana
+    var existeFora = numerosSantri ? !!numerosSantri[num] : manifestos.some(function (m) { return m.manifesto === num; }); // está no Santri, mas em outra semana
     if (existeFora) return;
     var baseCobre = coberto(datas[0]);
     var a = auditarManifestoFrete(null, linhas, ctxDe(num, null, baseCobre));
     a.terceiro = linhas[0].motorista || 'Sem identificação'; a.cadastro = datas[0]; a.noSantri = false;
-    if (a.status === 'FORA_DA_BASE') foraDaBase++; else soNaPlanilha++;
+    if (baseCobre) soNaPlanilha++; else foraDaBase++;   // conta pela cobertura do Santri, não pelo status (que pode ser outro problema)
     itens.push(a);
   });
 

@@ -45,35 +45,35 @@
 
   // id, título, tipo, valor bruto (ordenar e faixa), texto (exibir e filtrar por valor)
   var COLS = [
-    { id: 'data', nome: 'Data', bruto: function (r) { return r.data; }, txt: dataTxt, cls: 'nw' },
-    { id: 'manifesto', nome: 'Manifesto', bruto: function (r) { return r.manifesto; }, txt: function (r) { return String(r.manifesto); }, cls: 'nw' },
-    { id: 'pedido', nome: 'Pedido', bruto: function (r) { return r.pedido; }, txt: function (r) { return r.pedido || ''; }, cls: 'nw' },
-    { id: 'terceiro', nome: 'Terceiro', bruto: function (r) { return r.terceiro; }, txt: function (r) { return r.terceiro; } },
-    { id: 'tipo', nome: 'Tipo', bruto: function (r) { return r.tipo; }, txt: function (r) { return r.tipo; }, cls: 'nw' },
-    { id: 'peso', nome: 'Peso (kg)', num: true, bruto: function (r) { return r.peso; }, txt: function (r) { return r.peso === null ? '' : SR.inteiro(r.peso); } },
-    { id: 'custo', nome: 'Custo', num: true, bruto: function (r) { return r.custo; }, txt: function (r) { return m(r.custo); } },
-    { id: 'referencia', nome: 'Tarifa', num: true, bruto: function (r) { return r.referencia; }, txt: function (r) { return m(r.referencia); } },
-    { id: 'diferenca', nome: 'Custo − tarifa', num: true, bruto: function (r) { return r.diferenca; }, txt: function (r) { return difTxt(r.diferenca); } },
-    { id: 'valor', nome: 'Valor da tabela', num: true, bruto: function (r) { return r.valor; }, txt: function (r) { return m(r.valor); } },
-    { id: 'excesso', nome: 'Acima da tarifa (R$)', num: true, bruto: function (r) { return r.excesso; }, txt: function (r) { return r.excesso ? moeda(r.excesso) : ''; } },
-    { id: 'extra', nome: 'Extra manual', num: true, bruto: function (r) { return r.extra; }, txt: function (r) { return r.extra ? moeda(r.extra) : ''; } },
-    { id: 'motivo', nome: 'Motivo', bruto: function (r) { return r.motivo; }, txt: function (r) { return r.motivo; }, cls: 'motivo' },
-    { id: 'categoria', nome: 'Categoria do motivo', bruto: function (r) { return r.categoria; }, txt: function (r) { return r.categoria; }, cls: 'nw' },
-    { id: 'situacao', nome: 'Justificativa', bruto: function (r) { return r.rotulo; }, txt: function (r) { return r.rotulo; }, cls: 'nw' },
-    { id: 'statusManifesto', nome: 'Manifesto', bruto: function (r) { return r.statusManifesto; }, txt: function (r) { return r.statusManifesto; }, cls: 'nw' },
-    { id: 'valorPago', nome: 'Valor pago', num: true, bruto: function (r) { return r.valorPago; }, txt: function (r) { return m(r.valorPago); } },
-    { id: 'responsavel', nome: 'Responsável', bruto: function (r) { return r.responsavel; }, txt: function (r) { return r.responsavel; }, cls: 'nw' }
+    { id: 'data', nome: 'Data', dica: 'Data do pedido na planilha de frete.', bruto: function (r) { return r.data; }, txt: dataTxt, cls: 'nw' },
+    { id: 'manifesto', nome: 'Manifesto', dica: 'Número do manifesto no Santri.', bruto: function (r) { return r.manifesto; }, txt: function (r) { return String(r.manifesto); }, cls: 'nw' },
+    { id: 'pedido', nome: 'Pedido', dica: 'Número do pedido de venda.', bruto: function (r) { return r.pedido; }, txt: function (r) { return r.pedido || ''; }, cls: 'nw' },
+    { id: 'terceiro', nome: 'Terceiro', dica: 'Terceiro do cadastro (pela placa do manifesto) ou motorista da planilha de frete.', bruto: function (r) { return r.terceiro; }, txt: function (r) { return r.terceiro; } },
+    { id: 'tipo', nome: 'Tipo', dica: 'Como o frete é cobrado: entrega (valor fixo), tonelada (por peso), noturna ou interestadual.', bruto: function (r) { return r.tipo; }, txt: function (r) { return r.tipo; }, cls: 'nw' },
+    { id: 'peso', nome: 'Peso (kg)', dica: 'Peso do pedido. Só conta no cálculo da tonelada.', num: true, bruto: function (r) { return r.peso; }, txt: function (r) { return r.peso === null ? '' : SR.inteiro(r.peso); } },
+    { id: 'custo', nome: 'Custo cobrado', dica: 'Coluna "Custo por" da planilha de frete: R$ por entrega ou por tonelada.', num: true, bruto: function (r) { return r.custo; }, txt: function (r) { return m(r.custo); } },
+    { id: 'referencia', nome: 'Tarifa padrão', dica: 'Tarifa em vigor para o tipo: tonelada R$ 110; entrega R$ 95 de base.', num: true, bruto: function (r) { return r.referencia; }, txt: function (r) { return m(r.referencia); } },
+    { id: 'diferenca', nome: 'Custo − tarifa', dica: 'Quanto o custo cobrado passa (+) ou fica abaixo (−) da tarifa padrão.', num: true, bruto: function (r) { return r.diferenca; }, txt: function (r) { return difTxt(r.diferenca); } },
+    { id: 'valor', nome: 'Valor do pedido', dica: 'Coluna VALOR da planilha de frete: o valor do pedido pela tabela.', num: true, bruto: function (r) { return r.valor; }, txt: function (r) { return m(r.valor); } },
+    { id: 'excesso', nome: 'Acima da tarifa (R$)', dica: 'Em reais, quanto o valor do pedido passa do que a tarifa padrão renderia.', num: true, bruto: function (r) { return r.excesso; }, txt: function (r) { return r.excesso ? moeda(r.excesso) : ''; } },
+    { id: 'extra', nome: 'Extra manual', dica: 'Valor adicional lançado à mão na planilha de frete.', num: true, bruto: function (r) { return r.extra; }, txt: function (r) { return r.extra ? moeda(r.extra) : ''; } },
+    { id: 'motivo', nome: 'Motivo', dica: 'Justificativa escrita na planilha de frete para o valor acima da tarifa.', bruto: function (r) { return r.motivo; }, txt: function (r) { return r.motivo; }, cls: 'motivo' },
+    { id: 'categoria', nome: 'Tipo de motivo', dica: 'O texto do motivo agrupado em categorias (fora de rota, escada, motoboy…), para filtrar.', bruto: function (r) { return r.categoria; }, txt: function (r) { return r.categoria; }, cls: 'nw' },
+    { id: 'situacao', nome: 'Situação do valor', dica: 'Se o custo do pedido segue a tarifa e, quando passa dela, se tem motivo. Passe o mouse na tag para ver a explicação.', bruto: function (r) { return r.rotulo; }, txt: function (r) { return r.rotulo; }, cls: 'nw' },
+    { id: 'statusManifesto', nome: 'Resultado do manifesto', dica: 'Resultado da conferência do manifesto inteiro (valor pago × tabela × Santri).', bruto: function (r) { return r.statusManifesto; }, txt: function (r) { return r.statusManifesto; }, cls: 'nw' },
+    { id: 'valorPago', nome: 'Pago no manifesto', dica: 'Valor Pago lançado nesta linha (o valor pago é por manifesto e costuma ficar numa linha só).', num: true, bruto: function (r) { return r.valorPago; }, txt: function (r) { return m(r.valorPago); } },
+    { id: 'responsavel', nome: 'Responsável', dica: 'Quem combinou ou lançou o frete, segundo a planilha.', bruto: function (r) { return r.responsavel; }, txt: function (r) { return r.responsavel; }, cls: 'nw' }
   ];
   var PORID = {}; COLS.forEach(function (c) { PORID[c.id] = c; });
 
   var PRESETS = [
     ['todos', 'Todos', function () { return true; }],
-    ['semjust', 'Sem justificativa', function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'ACIMA_DO_TETO'; }],
+    ['semjust', 'Acima da tarifa, sem motivo', function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'ACIMA_DO_TETO'; }],
     ['acima', 'Acima da tarifa', function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'JUSTIFICADO' || r.situacao === 'ACIMA_DO_TETO'; }],
-    ['teto', 'Acima do teto', function (r) { return r.situacao === 'ACIMA_DO_TETO'; }],
-    ['just', 'Justificados', function (r) { return r.situacao === 'JUSTIFICADO'; }],
+    ['teto', 'Acima de R$ 150', function (r) { return r.situacao === 'ACIMA_DO_TETO'; }],
+    ['just', 'Acima da tarifa, com motivo', function (r) { return r.situacao === 'JUSTIFICADO'; }],
     ['tabela', 'Na tabela', function (r) { return r.situacao === 'NA_TABELA'; }],
-    ['abaixo', 'Abaixo da base', function (r) { return r.situacao === 'ABAIXO_DA_BASE'; }]
+    ['abaixo', 'Abaixo da tarifa', function (r) { return r.situacao === 'ABAIXO_DA_BASE'; }]
   ];
 
   // ── filtro e ordem ───────────────────────────────────────────────────────
@@ -207,7 +207,7 @@
   function cabecalho() {
     return h('thead', {}, h('tr', {}, COLS.map(function (c) {
       var pos = -1; st.ordem.forEach(function (o, k) { if (o.col === c.id) pos = k; });
-      var nome = h('button', { type: 'button', class: 'pl-nome', title: 'Ordenar (Shift + clique acrescenta outro critério)', onclick: function (ev) { ev.stopPropagation(); ordenar(c.id, ev.shiftKey); } }, [
+      var nome = h('button', { type: 'button', class: 'pl-nome', title: (c.dica ? c.dica + ' ' : '') + 'Clique para ordenar; Shift + clique soma outro critério.', onclick: function (ev) { ev.stopPropagation(); ordenar(c.id, ev.shiftKey); } }, [
         c.nome,
         pos >= 0 ? h('span', { class: 'seta' }, st.ordem[pos].dir === 1 ? '▲' : '▼') : null,
         pos >= 0 && st.ordem.length > 1 ? h('span', { class: 'ord' }, String(pos + 1)) : null
@@ -286,17 +286,24 @@
   }
 
   // ── carga ────────────────────────────────────────────────────────────────
+  var memoria = {};
+  function esquecer() { memoria = {}; }
+  function mostrar(d) {
+    st.linhas = d.linhas; st.tarifa = d.tarifa;
+    var aviso = limpar($('plAviso'));
+    if (d.tarifa && d.linhas.some(function (r) { return r.situacao === 'SEM_TARIFA'; })) aviso.appendChild(SR.msg('aviso', 'Parte do período é anterior à tarifa atual (' + SR.dataBr(d.tarifas[0].desde) + '). Esses pedidos aparecem como "Anterior à tarifa atual" e não são julgados.'));
+    if (!d.tarifa) aviso.appendChild(SR.msg('aviso', 'Todo o período é anterior à tarifa atual (' + SR.dataBr(d.tarifas[0].desde) + '): não há regra para conferir os valores. As tarifas antigas podem ser cadastradas em CONFIG.FRETE.TARIFAS.'));
+    desenhar();
+  }
   function carregar(de, ate) {
     st.de = de; st.ate = ate; st.limite = 300;
+    if (memoria[de + '|' + ate]) { mostrar(memoria[de + '|' + ate]); return; }
     var minha = ++st.carga, alvo = limpar($('plConteudo'));
     alvo.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
     SR.chamar('consultarPedidosFrete', [de, ate]).then(function (d) {
       if (minha !== st.carga) return;
-      st.linhas = d.linhas; st.tarifa = d.tarifa;
-      var aviso = limpar($('plAviso'));
-      if (d.tarifa && d.linhas.some(function (r) { return r.situacao === 'SEM_TARIFA'; })) aviso.appendChild(SR.msg('aviso', 'Parte do período é anterior à tarifa cadastrada (' + SR.dataBr(d.tarifas[0].desde) + '). Esses pedidos aparecem como "Sem tarifa na data".'));
-      if (!d.tarifa) aviso.appendChild(SR.msg('aviso', 'Todo o período é anterior à primeira tarifa cadastrada (' + SR.dataBr(d.tarifas[0].desde) + '): a justificativa não pode ser conferida. Cadastre as tarifas antigas em CONFIG.FRETE.TARIFAS.'));
-      desenhar();
+      memoria[de + '|' + ate] = d;
+      mostrar(d);
     }).catch(function (e) {
       if (minha !== st.carga) return;
       limpar(alvo).appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)), h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', function () { carregar(de, ate); }))]));
@@ -304,6 +311,6 @@
   }
 
   $('plBusca').addEventListener('input', function () { st.busca = this.value; desenhar(); });
-  window.SRFretePlanilha = { carregar: carregar, redesenhar: desenhar };
+  window.SRFretePlanilha = { carregar: carregar, redesenhar: desenhar, esquecer: esquecer };
 })();
 </script>

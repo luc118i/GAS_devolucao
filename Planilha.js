@@ -119,6 +119,44 @@ function repoPronto_() {
   return [CONFIG.ABA_MANIFESTOS, CONFIG.ABA_TERCEIROS, CONFIG.ABA_IMPORTACOES].every(function (n) { return !!ss.getSheetByName(n); });
 }
 
+/** Leitura leve do Santri: só número e semana de todos os manifestos (2 colunas estreitas). */
+function repoLerManifestosLeves_() {
+  var sh = aba_(CONFIG.ABA_MANIFESTOS), ult = sh.getLastRow();
+  if (ult < 2) return [];
+  var larg = Math.max(sh.getLastColumn(), 1);
+  var r = mapearCabecalhos(sh.getRange(1, 1, 1, larg).getDisplayValues()[0], titulosDe(camposManifestoAba_()));
+  if (r.faltando.length) throw new Error('A aba ' + CONFIG.ABA_MANIFESTOS + ' está sem as colunas: ' + r.faltando.join(', ') + '. Rode "setup" para recriá-las.');
+  var n = ult - 1;
+  var man = sh.getRange(2, r.mapa.manifesto, n, 1).getValues(), sem = sh.getRange(2, r.mapa.semana, n, 1).getValues(), chave = sh.getRange(2, r.mapa.chave, n, 1).getValues();
+  var lista = [];
+  for (var i = 0; i < n; i++) {
+    if (!String(chave[i][0]).trim()) continue;
+    var s = sem[i][0];
+    lista.push({ _linha: i + 2, manifesto: deCelula_(man[i][0], 'inteiro'), semana: s instanceof Date ? dataIsoDeDate_(s) : deCelula_(s, 'data') });
+  }
+  return lista;
+}
+
+/**
+ * Manifestos completos só da semana (de/ate em yyyy-MM-dd, vazios = ignora) e dos números pedidos.
+ * @param {Object[]} leves  saída de repoLerManifestosLeves_
+ */
+function repoLerManifestosDe_(leves, de, ate, numeros) {
+  var quer = {};
+  (numeros || []).forEach(function (n) { quer[n] = true; });
+  var linhas = leves.filter(function (x) { return quer[x.manifesto] || (de && x.semana >= de && x.semana <= ate); }).map(function (x) { return x._linha; });
+  if (!linhas.length) return [];
+  var campos = camposManifestoAba_(), sh = aba_(CONFIG.ABA_MANIFESTOS), larg = Math.max(sh.getLastColumn(), 1);
+  var r = mapearCabecalhos(sh.getRange(1, 1, 1, larg).getDisplayValues()[0], titulosDe(campos));
+  var min = Math.min.apply(null, linhas), max = Math.max.apply(null, linhas);
+  var valores = sh.getRange(min, 1, max - min + 1, larg).getValues();
+  return linhas.map(function (l) {
+    var v = valores[l - min], o = { _linha: l };
+    campos.forEach(function (c) { o[c.id] = deCelula_(v[r.mapa[c.id] - 1], c.tipo); });
+    return o;
+  });
+}
+
 function repoLerManifestos_() {
   return lerAba_(CONFIG.ABA_MANIFESTOS, camposManifestoAba_()).objetos.filter(function (o) { return o.chave; });
 }

@@ -154,7 +154,7 @@
       <div class="pagina-topo">
         <div>
           <h1>Auditoria de frete</h1>
-          <p>Cada manifesto do Santri contra a planilha de frete: valor pago, tabela, acréscimos e a justificativa de cada um.</p>
+          <p>Compara o frete pago (planilha de frete) com o manifesto do Santri e com a tabela de preços, e mostra o motivo de cada valor acima da tabela.</p>
         </div>
       </div>
       <div id="frAviso"></div>
@@ -177,7 +177,7 @@
         <input type="date" id="frIrData" title="Ir para o período deste dia" style="max-width: 160px">
         <div class="campo-busca">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          <input type="search" id="frBusca" placeholder="Filtrar por manifesto, terceiro, placa…" aria-label="Filtrar a lista">
+          <input type="search" id="frBusca" placeholder="Buscar manifesto, terceiro ou placa…" aria-label="Filtrar a lista">
         </div>
         <div class="campo-busca oculto" id="frCampoBusca">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -193,12 +193,13 @@
       </div>
 
       <div class="modo-vista" id="frVisao" role="group" aria-label="Visão" style="margin: var(--e-3) 0; width: fit-content">
-        <button type="button" class="modo" data-visao="manifestos" aria-pressed="true">Por manifesto</button>
-        <button type="button" class="modo" data-visao="pedidos" aria-pressed="false">Planilha de pedidos</button>
+        <button type="button" class="modo" data-visao="manifestos" aria-pressed="true" title="Um cartão por manifesto, com o resultado da conferência">Por manifesto</button>
+        <button type="button" class="modo" data-visao="pedidos" aria-pressed="false" title="Uma linha por pedido, com filtro e ordenação em cada coluna">Planilha de pedidos</button>
       </div>
 
       <div id="frVisaoManifestos">
         <div class="indicadores" id="frIndicadores"></div>
+        <details class="fr-bloco oculto" id="frLegenda"></details>
         <details class="fr-bloco oculto" id="frMotivos"></details>
         <div class="fr-chips" id="frChips" role="group" aria-label="Filtrar manifestos"></div>
         <div class="lista-ocorrencias" id="frLista" aria-live="polite"></div>
