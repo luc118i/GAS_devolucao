@@ -200,7 +200,7 @@ entregas diferente do Santri, motorista ou data divergentes, número de manifest
 **dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
 e o histórico de alterações.
 
-Arquivos: `Frete.js` (regras puras), `Frete.html` (tela), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
+Arquivos: `Frete.js` (regras puras), `FreteTela.html` (tela), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
 `dossieFrete` em `Api.js`. Prévia local com dados reais: `node tests/previa.js --frete <matriz.json>`.
 
 ## Pontos em aberto para a Fase 2
