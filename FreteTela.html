@@ -1,4 +1,5 @@
 <style>
+  .fr-sync:empty { display: none; }
   .fr-sync { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3); justify-content: space-between; padding: var(--e-3) var(--e-4); margin-bottom: var(--e-4); background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--texto-2); }
   .fr-sync b { color: var(--texto); }
   .fr-chips { display: flex; flex-wrap: wrap; gap: var(--e-2); margin: var(--e-3) 0; }
@@ -66,7 +67,7 @@
     var el = limpar($('frSync'));
     var ult = d.ultimaLeitura ? 'lida em ' + d.ultimaLeitura : 'ainda não lida';
     var mud = d.ultimaMudanca ? ' · última mudança em ' + d.ultimaMudanca.quando + ' (' + d.ultimaMudanca.novos + ' novas, ' + d.ultimaMudanca.alteradas + ' alteradas, ' + d.ultimaMudanca.removidas + ' removidas)' : '';
-    el.appendChild(h('span', {}, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos' + (d.base.removidos ? ' (+' + d.base.removidos + ' removidos da origem)' : '') + mud + ' ']));
+    el.appendChild(h('span', {}, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos' + (d.base.removidos ? ' (+' + d.base.removidos + ' removidos da origem)' : '') + mud + (d.doCache ? ' · resposta em cache' : d.ms ? ' · calculado em ' + (d.ms / 1000).toFixed(1) + ' s' : '') + ' ']));
     var acoes = h('span', { style: 'display:flex; gap: var(--e-2); flex-wrap: wrap' });
     if (d.origem) acoes.appendChild(h('a', { class: 'btn leve pequeno', href: d.origem.url, target: '_blank', rel: 'noopener' }, 'Abrir planilha'));
     acoes.appendChild(h('button', { type: 'button', class: 'btn pequeno', id: 'btnSyncFrete', disabled: d.configurado ? null : true, onclick: function () { sincronizar(false); } }, 'Sincronizar agora'));

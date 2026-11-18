@@ -415,13 +415,14 @@ function pedidosEmVariosManifestos(fretes) {
  * @param {Object[]} fretes      APP_FRETES
  * @param {Object[]} terceiros   cadastro
  * @param {Object[]} importacoes histórico (cobertura do Santri)
+ * @param {Object[]} [todosLeves] manifesto, pedido e situação de toda a base (para achar pedido em mais de um manifesto)
  */
-function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate) {
+function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate, todosLeves) {
   var idx = indexarTerceiros(terceiros);
   var ativos = fretes.filter(function (l) { return l.situacao !== 'Removido'; });
   var porManifesto = {};
   ativos.forEach(function (l) { (porManifesto[l.manifesto] = porManifesto[l.manifesto] || []).push(l); });
-  var emVarios = pedidosEmVariosManifestos(ativos);
+  var emVarios = pedidosEmVariosManifestos(todosLeves || ativos);
   var cobertura = intervalosCobertos_(importacoes, null);
   var coberto = function (iso) { return cobertura.some(function (r) { return iso >= r.de && iso <= r.ate; }); };
 

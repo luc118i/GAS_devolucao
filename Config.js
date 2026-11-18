@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-18 r1 (fase 3: auditoria de frete)',
+  VERSAO: '2026-11-18 r2 (fase 3: auditoria de frete)',
 
   NOME_APP: 'SR_dados/Controle de terceirizados',
   FAVICON_URL: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-300x300.png',

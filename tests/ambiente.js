@@ -55,6 +55,9 @@ function criarAmbiente(inicial) {
     base64Decode: s => Buffer.from(s, 'base64'),
     newBlob: (bytes) => ({ bytes }),
     unzip: blob => descompactar(Buffer.from(blob.bytes)).map(a => ({ getName: () => a.nome, getDataAsString: () => a.dados.toString('utf8') })),
+    gzip: blob => ({ getBytes: () => zlib.gzipSync(Buffer.from(blob.bytes)) }),
+    ungzip: blob => ({ getDataAsString: () => zlib.gunzipSync(Buffer.from(blob.bytes)).toString('utf8') }),
+    base64Encode: bytes => Buffer.from(bytes).toString('base64'),
     computeDigest: (alg, bytes) => Array.from(crypto.createHash(alg).update(Buffer.from(bytes)).digest()).map(b => (b > 127 ? b - 256 : b)),
     getUuid: () => crypto.randomUUID(),
     formatDate: (d, fuso, formato) => formatarData(d, formato)
@@ -87,6 +90,14 @@ function criarAmbiente(inicial) {
     return { valores: clonar(base.origemFrete), planilhaId: 'planilha-frete-teste', gid: '123', aba: 'ENTREGA & TONELADA 2', titulo: 'Frete (teste)' };
   };
   ctx.repoLerFretes_ = () => base.fretes.map((f, i) => Object.assign(clonar(f), { _linha: i + 2 }));
+  // Mesma semântica da leitura por janela de Planilha.js (leves: todas as linhas; janela: período + manifestos pedidos).
+  ctx.repoLerFretesLeves_ = () => base.fretes.map((f, i) => ({ _linha: i + 2, manifesto: f.manifesto, pedido: String(f.pedido || ''), data: f.data || '', situacao: f.situacao || '' }));
+  ctx.repoLerFretesDe_ = (leves, de, ate, manifestos) => {
+    const quer = {}, alvo = {};
+    (manifestos || []).forEach(m => { quer[m] = true; });
+    leves.forEach(x => { if (quer[x.manifesto] || (de && x.data >= de && x.data <= ate && x.situacao !== 'Removido')) alvo[x.manifesto] = true; });
+    return leves.filter(x => alvo[x.manifesto]).map(x => Object.assign(clonar(base.fretes[x._linha - 2]), { _linha: x._linha }));
+  };
   ctx.repoLerFreteHist_ = () => clonar(base.fretesHist);
   ctx.repoLerSincronizacoes_ = () => clonar(base.sincronizacoes);
   ctx.repoGravarFretes_ = (finais, hist, registro) => {

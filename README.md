@@ -218,6 +218,10 @@ entregas diferente do Santri, motorista ou data divergentes, número de manifest
 **dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
 e o histórico de alterações.
 
+**Desempenho:** a `APP_FRETES` tem milhares de linhas, então as telas leem só 3 colunas estreitas de toda a base (manifesto, pedido, data) e as
+linhas completas apenas do período e dos manifestos que ele envolve. As respostas ficam em cache (compactadas) até a base mudar
+(importação ou sincronização). A barra da tela mostra se a resposta veio do cache ou quanto levou para calcular.
+
 Arquivos: `Frete.js` (regras puras), `FreteTela.html` (tela por manifesto), `FretePlanilha.html` (planilha de pedidos), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
 `dossieFrete` em `Api.js`. Prévia local com dados reais: `node tests/previa.js --frete <matriz.json>`.
 

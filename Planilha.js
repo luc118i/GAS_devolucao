@@ -21,15 +21,23 @@ function aba_(nome, obrigatoria) {
 
 function fuso_() { return Session.getScriptTimeZone(); }
 
+function doisDig_(n) { return (n < 10 ? '0' : '') + n; }
+
+/** Date da planilha (no fuso do script) → texto. Evita Utilities.formatDate, que é lento em milhares de células. */
+function dataIsoDeDate_(d) { return d.getFullYear() + '-' + doisDig_(d.getMonth() + 1) + '-' + doisDig_(d.getDate()); }
+function dataHoraDeDate_(d) {
+  return doisDig_(d.getDate()) + '/' + doisDig_(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + doisDig_(d.getHours()) + ':' + doisDig_(d.getMinutes()) + ':' + doisDig_(d.getSeconds());
+}
+
 /** Valor da célula → valor do sistema (datas como texto, números como número ou null). */
 function deCelula_(v, tipo) {
   if (tipo === 'datahora') {
-    if (v instanceof Date) return Utilities.formatDate(v, fuso_(), 'dd/MM/yyyy HH:mm:ss');
+    if (v instanceof Date) return dataHoraDeDate_(v);
     var d = dataHoraBR(v);
     return d && !d.invalida ? d.texto : '';
   }
   if (tipo === 'data') {
-    if (v instanceof Date) return Utilities.formatDate(v, fuso_(), 'yyyy-MM-dd');
+    if (v instanceof Date) return dataIsoDeDate_(v);
     var e = dataHoraBR(v);
     return e && !e.invalida ? e.iso : '';
   }
@@ -37,7 +45,7 @@ function deCelula_(v, tipo) {
     if (v === '' || v == null) return null;
     return typeof v === 'number' ? v : numeroBR(v);
   }
-  if (v instanceof Date) return Utilities.formatDate(v, fuso_(), 'dd/MM/yyyy HH:mm:ss');
+  if (v instanceof Date) return dataHoraDeDate_(v);
   return String(v == null ? '' : v).trim();
 }
 
@@ -229,6 +237,54 @@ function repoLerOrigemFrete_() {
 
 function repoLerFretes_() {
   return lerAba_(CONFIG.ABA_FRETES, CAMPOS_FRETE).objetos.filter(function (o) { return o.chave; });
+}
+
+/**
+ * Leitura leve do frete: só manifesto, pedido, data e situação de TODAS as linhas (3 a 4 colunas estreitas, rápido).
+ * Serve para contar pedidos, achar pedidos repetidos entre manifestos e saber quais linhas ler por inteiro.
+ */
+function repoLerFretesLeves_() {
+  var sh = aba_(CONFIG.ABA_FRETES), ult = sh.getLastRow();
+  if (ult < 2) return [];
+  var larg = Math.max(sh.getLastColumn(), 1);
+  var r = mapearCabecalhos(sh.getRange(1, 1, 1, larg).getDisplayValues()[0], titulosDe(CAMPOS_FRETE));
+  if (r.faltando.length) throw new Error('A aba ' + CONFIG.ABA_FRETES + ' está sem as colunas: ' + r.faltando.join(', ') + '. Rode "setup" para recriá-las.');
+  var n = ult - 1, cols = ['manifesto', 'pedido', 'data', 'situacao'], dados = {};
+  // colunas vizinhas numa leitura só
+  var lo = Math.min(r.mapa.manifesto, r.mapa.pedido, r.mapa.data), hi = Math.max(r.mapa.manifesto, r.mapa.pedido, r.mapa.data);
+  var bloco = sh.getRange(2, lo, n, hi - lo + 1).getValues();
+  var sit = sh.getRange(2, r.mapa.situacao, n, 1).getValues();
+  var lista = new Array(n);
+  for (var i = 0; i < n; i++) {
+    var d = bloco[i][r.mapa.data - lo];
+    lista[i] = {
+      _linha: i + 2, manifesto: deCelula_(bloco[i][r.mapa.manifesto - lo], 'inteiro'), pedido: String(bloco[i][r.mapa.pedido - lo] == null ? '' : bloco[i][r.mapa.pedido - lo]).trim(),
+      data: d instanceof Date ? dataIsoDeDate_(d) : deCelula_(d, 'data'), situacao: String(sit[i][0] == null ? '' : sit[i][0]).trim()
+    };
+  }
+  return lista.filter(function (x) { return x.manifesto; });
+}
+
+/**
+ * Linhas completas de frete só para o que a tela precisa: pedidos com data entre `de` e `ate` (se informadas)
+ * e todos os pedidos dos manifestos em `manifestos`. Completa com os demais pedidos dos manifestos que apareceram.
+ * @param {Object[]} leves  saída de repoLerFretesLeves_
+ */
+function repoLerFretesDe_(leves, de, ate, manifestos) {
+  var alvo = {}, quer = {};
+  (manifestos || []).forEach(function (m) { quer[m] = true; });
+  leves.forEach(function (x) { if (quer[x.manifesto] || (de && x.data >= de && x.data <= ate && x.situacao !== 'Removido')) alvo[x.manifesto] = true; });
+  var linhas = leves.filter(function (x) { return alvo[x.manifesto]; }).map(function (x) { return x._linha; });
+  if (!linhas.length) return [];
+  var sh = aba_(CONFIG.ABA_FRETES), larg = Math.max(sh.getLastColumn(), 1);
+  var r = mapearCabecalhos(sh.getRange(1, 1, 1, larg).getDisplayValues()[0], titulosDe(CAMPOS_FRETE));
+  var min = Math.min.apply(null, linhas), max = Math.max.apply(null, linhas);
+  var valores = sh.getRange(min, 1, max - min + 1, larg).getValues();
+  return linhas.map(function (l) {
+    var v = valores[l - min], o = { _linha: l };
+    CAMPOS_FRETE.forEach(function (c) { o[c.id] = deCelula_(v[r.mapa[c.id] - 1], c.tipo); });
+    return o;
+  });
 }
 
 function repoLerFreteHist_() {

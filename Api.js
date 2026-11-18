@@ -147,6 +147,7 @@ function confirmarImportacao(pedido) {
         valor: a.resumo.valorArquivo, hash: r.lido.hash
       };
       repoGravar_(g, { id: id, quando: quando, usuario: usuario, arquivo: nome }, registro);
+      novaVersaoDados_();
 
       registrarLog_('IMPORTOU', usuario, JSON.stringify(registro));
       g.alterados.slice(0, 200).forEach(function (x) {
@@ -257,6 +258,26 @@ function exigirFrete_() {
   if (!repoPronto_() || !repoFretePronto_()) throw new Error('As abas do frete (' + CONFIG.ABA_FRETES + ', ' + CONFIG.ABA_FRETES_HIST + ', ' + CONFIG.ABA_SINCRONIZACOES + ') ainda não existem. Rode a função "setup" no editor do Apps Script.');
 }
 
+/** Muda sempre que a base muda (importação ou sincronização): invalida as respostas guardadas em cache. */
+function versaoDados_() { return propriedadeScript_('VERSAO_DADOS') || '0'; }
+function novaVersaoDados_() { return propriedadeScript_('VERSAO_DADOS', String(Date.now())); }
+
+/** Resposta de consulta guardada (compactada) até a base mudar. Se não couber no cache, só calcula. */
+function comCache_(chave, calcular) {
+  var cache = CacheService.getScriptCache(), k = 'q_' + versaoDados_() + '_' + chave;
+  try {
+    var guardado = cache.get(k);
+    if (guardado) { var r = JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(guardado), 'application/x-gzip', 'q.gz')).getDataAsString()); r.doCache = true; return r; }
+  } catch (e) { /* cache ilegível: recalcula */ }
+  var inicio = Date.now(), res = calcular();
+  res.ms = Date.now() - inicio;
+  try {
+    var txt = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(res), 'application/json', 'q.json')).getBytes());
+    if (txt.length < 95000) cache.put(k, txt, 21600);
+  } catch (e) { /* grande demais ou sem cache: segue sem */ }
+  return res;
+}
+
 function propriedadeScript_(chave, valor) {
   var p = PropertiesService.getScriptProperties();
   if (valor === undefined) return p.getProperty(chave) || '';
@@ -284,6 +305,7 @@ function sincronizarFrete_(usuario, forcar) {
       throw new Error('A leitura faria sumir ' + r.resumo.removidas + ' de ' + ativasAntes + ' linhas de frete. Parece que a aba foi apagada ou filtrada. Nada foi gravado: confira a planilha de frete (ou confirme a sincronização forçada).');
     }
     propriedadeScript_('FRETE_ULTIMA_LEITURA', quando);
+    if (r.resumo.mudou) novaVersaoDados_();
     var manifestos = {}, pago = 0;
     lido.linhas.forEach(function (l) { manifestos[l.manifesto] = true; if (typeof l.valorPago === 'number') pago += l.valorPago; });
     var resultado = {
@@ -336,17 +358,21 @@ function consultarFrete(de, ate) {
     if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
     if (!repoFretePronto_()) return { pronto: false };
-    var fretes = repoLerFretes_(), sincs = repoLerSincronizacoes_();
-    var res = auditarFretePeriodo(repoLerManifestos_(), fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate);
-    var ult = sincs[sincs.length - 1] || null;
-    res.pronto = true;
-    res.configurado = !!idPlanilhaFrete_();
-    res.base = { pedidos: fretes.filter(function (f) { return f.situacao !== 'Removido'; }).length, removidos: fretes.filter(function (f) { return f.situacao === 'Removido'; }).length };
-    res.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA');
-    res.ultimaMudanca = ult ? { quando: ult.quando, usuario: ult.usuario, novos: ult.novos, alteradas: ult.alteradas, removidas: ult.removidas } : null;
-    res.origem = origemFrete_(sincs);
-    res.tolerancia = CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
-    return res;
+    return comCache_('man_' + de + '_' + ate, function () {
+      var leves = repoLerFretesLeves_(), manifestos = repoLerManifestos_(), sincs = repoLerSincronizacoes_();
+      var doPeriodo = manifestos.filter(function (m) { return m.semana >= segundaDaSemana(de) && m.semana <= ate; }).map(function (m) { return m.manifesto; });
+      var fretes = repoLerFretesDe_(leves, de, ate, doPeriodo);
+      var res = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves);
+      var ult = sincs[sincs.length - 1] || null;
+      res.pronto = true;
+      res.configurado = !!idPlanilhaFrete_();
+      res.base = { pedidos: leves.filter(function (f) { return f.situacao !== 'Removido'; }).length, removidos: leves.filter(function (f) { return f.situacao === 'Removido'; }).length };
+      res.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA');
+      res.ultimaMudanca = ult ? { quando: ult.quando, usuario: ult.usuario, novos: ult.novos, alteradas: ult.alteradas, removidas: ult.removidas } : null;
+      res.origem = origemFrete_(sincs);
+      res.tolerancia = CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
+      return res;
+    });
   });
 }
 
@@ -359,11 +385,15 @@ function consultarPedidosFrete(de, ate) {
     if (!isoValida(de) || !isoValida(ate) || ate < de) throw new Error('Período inválido.');
     if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
     exigirFrete_();
-    var fretes = repoLerFretes_();
-    var aud = auditarFretePeriodo(repoLerManifestos_(), fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate);
-    var mapa = {};
-    aud.itens.forEach(function (i) { mapa[i.manifesto] = { terceiro: i.terceiro, rotulo: i.rotulo, nivel: i.nivel }; });
-    return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS };
+    return comCache_('ped_' + de + '_' + ate, function () {
+      var leves = repoLerFretesLeves_(), manifestos = repoLerManifestos_();
+      var doPeriodo = manifestos.filter(function (m) { return m.semana >= segundaDaSemana(de) && m.semana <= ate; }).map(function (m) { return m.manifesto; });
+      var fretes = repoLerFretesDe_(leves, de, ate, doPeriodo);
+      var aud = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves);
+      var mapa = {};
+      aud.itens.forEach(function (i) { mapa[i.manifesto] = { terceiro: i.terceiro, rotulo: i.rotulo, nivel: i.nivel }; });
+      return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS };
+    });
   });
 }
 
@@ -376,7 +406,10 @@ function dossieFrete(manifesto) {
     exigirFrete_();
     var num = Math.round(Number(manifesto));
     if (!num) throw new Error('Informe o número do manifesto.');
-    var todos = repoLerFretes_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_(), sincs = repoLerSincronizacoes_();
+    var leves = repoLerFretesLeves_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_(), sincs = repoLerSincronizacoes_();
+    var compartilham = pedidosEmVariosManifestos(leves), envolvidos = [num];
+    leves.forEach(function (x) { if (x.manifesto === num && compartilham[x.pedido]) compartilham[x.pedido].forEach(function (n) { if (envolvidos.indexOf(n) < 0) envolvidos.push(n); }); });
+    var todos = repoLerFretesDe_(leves, '', '', envolvidos);
     var doSantri = repoLerManifestos_().filter(function (m) { return m.manifesto === num; });
     var m = doSantri.filter(function (x) { return !ehCancelado(x.status); })[0] || doSantri[0] || null;
     var linhas = todos.filter(function (l) { return l.manifesto === num && l.situacao !== 'Removido'; });
@@ -384,7 +417,7 @@ function dossieFrete(manifesto) {
     if (!m && !linhas.length && !removidas.length) throw new Error('Manifesto ' + num + ' não existe no Santri importado nem na planilha de frete.');
 
     var idx = indexarTerceiros(terceiros), t = m ? vincularTerceiro(m, idx).terceiro : null;
-    var emVarios = pedidosEmVariosManifestos(todos), outros = {};
+    var emVarios = compartilham, outros = {};
     linhas.forEach(function (l) { if (emVarios[l.pedido]) outros[l.pedido] = emVarios[l.pedido].filter(function (x) { return x !== num; }); });
     var dia = m ? dataHoraBR(m.cadastro) : null, dataRef = dia && !dia.invalida ? dia.iso : (linhas[0] ? linhas[0].data : '');
     var cob = intervalosCobertos_(importacoes, null).some(function (r) { return dataRef >= r.de && dataRef <= r.ate; });
