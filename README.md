@@ -7,6 +7,7 @@ em "Semana N / Valor" nas abas mensais.
 **Fase 1 (esta versão):** importação, validação, prévia, gravação e consulta por semana e por mês.
 **Fase 2 (primeira parte):** registro da NF do terceiro e conferência contra os manifestos da semana que ela cobre
 (tela **Notas fiscais**, aba `APP_NOTAS`). Veja a seção "Fase 2" abaixo.
+**Fase 3:** auditoria de frete: cada manifesto do Santri contra a planilha de frete (`[SR] Produção P.C.P.`), com a trilha do que mudou. Veja "Fase 3" abaixo.
 
 ## Regras confirmadas
 
@@ -103,7 +104,7 @@ clasp push
 
    Ou copie cada `.js` (como `.gs`) e `.html` para o editor, com os mesmos nomes, e substitua o `appsscript.json`.
 3. No editor, rode **`setup`** e autorize o acesso à planilha.
-4. Rode **`testarRegras`**: precisa terminar com "82/82 testes OK".
+4. Rode **`testarRegras`**: precisa terminar com "115/115 testes OK".
 5. *Implantar → Nova implantação → App da Web*: executar como **Eu**, acesso **qualquer pessoa em soreparos.com.br**.
 
 Para testar sem sujar a planilha real, faça numa **cópia**: defina a propriedade de script `PLANILHA_ID` com o ID
@@ -162,10 +163,51 @@ NF emitida antes do fim do período, **NF repetida** (recusada) e **período sob
 Arquivos: `Notas.js` (regras puras), `Notas.html` (tela), `repoLerNotas_`/`repoGravarNota_` em `Planilha.js`,
 `listarNotas`/`previaNota`/`salvarNota` em `Api.js`.
 
+## Fase 3: auditoria de frete
+
+A planilha de frete (aba **`ENTREGA & TONELADA 2`**, uma linha por pedido) é lida **automaticamente** e comparada com os manifestos
+do Santri. A planilha de origem nunca é alterada.
+
+**Como a planilha de frete funciona** (confirmado nos 12 mil pedidos de maio/2025 a nov/2026): `VALOR` é a tabela (ENTREGA = custo por
+entrega; TONELADA = peso ÷ 1000 × custo; NOTURNA e INTER ESTADUAL = custo fixo); `Valor Pago` é o que foi pago no manifesto, fechado
+à mão (por isso difere um pouco da soma); `Extra Manual` e `Motivo` justificam o que passou da tabela.
+
+**Instalação:** rode `setup` (cria `APP_FRETES`, `APP_FRETES_HIST`, `APP_SINCRONIZACOES`); crie a propriedade de script
+`FRETE_PLANILHA_ID` com o ID da planilha de frete (a conta que executa o app precisa de acesso); rode `instalarSincronizacaoFrete`
+(gatilho de 1 em 1 hora; pede o escopo `script.scriptapp`, então reautorize). A tela tem o botão **Sincronizar agora**.
+
+**Sincronização:** lê as colunas pelo cabeçalho (`CONFIG.FRETE.COLUNAS`), copia para a `APP_FRETES` e registra na `APP_FRETES_HIST` tudo que
+mudou depois da primeira leitura (novo, alterado com antes e depois, removido, reapareceu). Linha que some da origem fica como
+**Removido**, nunca é apagada. Se uma leitura fizer sumir mais de 20% das linhas, nada é gravado sem confirmação.
+
+**O que a auditoria confere por manifesto**
+
+| Resultado | Quando |
+|---|---|
+| Confere | Valor pago = tabela (até R$ 10 de arredondamento, `TOLERANCIA_ARREDONDAMENTO`) e = Adicional manual do Santri. |
+| Acréscimo justificado | Pago acima da tabela, coberto pelo Extra Manual e com Motivo. |
+| Acréscimo com motivo | Há motivo escrito, mas o Extra Manual não fecha com o acréscimo. |
+| Acréscimo sem justificativa | Pago acima da tabela sem motivo. |
+| Valor diverge do Santri | Valor Pago ≠ Adicional manual (manifesto baixado). |
+| Sem lançamento de frete | Manifesto baixado no Santri sem pedido na planilha. |
+| Não está no Santri | Há frete lançado, mas o manifesto não existe no relatório importado do período. |
+| Pago abaixo da tabela, Sem valor pago, Cancelado com pagamento | Também sinalizados. |
+
+Observações de apoio no dossiê: pedido lançado em mais de um manifesto, tabela que não bate com o cálculo, Extra sem motivo, quantidade de
+entregas diferente do Santri, motorista ou data divergentes, número de manifesto fora do padrão.
+
+**Telas:** *Auditoria de frete* (semana ou mês): indicadores, acréscimos por motivo e por terceiro, filtros e lista. Clicar num manifesto abre o
+**dossiê**: Santri × pedidos com o cálculo de cada um × valor pago, motivos, link para a linha da planilha de frete, NFs que cobrem a semana
+e o histórico de alterações.
+
+Arquivos: `Frete.js` (regras puras), `Frete.html` (tela), `repo…Frete…_` em `Planilha.js`, `sincronizarFrete`, `consultarFrete` e
+`dossieFrete` em `Api.js`. Prévia local com dados reais: `node tests/previa.js --frete <matriz.json>`.
+
 ## Pontos em aberto para a Fase 2
 
 - Leitura automática do PDF (a NF vem escaneada, sem texto: exigiria OCR ou consulta pela chave de acesso).
   Hoje a NF é digitada.
+- Cruzar a NF também com o valor pago do frete (NF × Santri × planilha de frete) e importar o frete de meses anteriores como histórico.
 - Semana pela data de cadastro ou pela de baixa: a conferência já mostra o que foi baixado depois da emissão.
 - Importar as NFs antigas (nomes `NF 39 06-01-2025.pdf` das abas de relatórios) para conferir o histórico.
 - A caixa de seleção das abas mensais (relatório entregue) ainda não tem equivalente no sistema.

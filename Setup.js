@@ -5,6 +5,7 @@
  *   APP_TERCEIROS    cadastro: terceiro, placa(s), tipo de veículo, código e nome no Santri
  *   APP_IMPORTACOES  uma linha por arquivo importado
  *   APP_NOTAS        notas fiscais dos terceiros (Fase 2)
+ *   APP_FRETES, APP_FRETES_HIST, APP_SINCRONIZACOES   cópia da planilha de frete e a trilha do que mudou (Fase 3)
  *   LOG_APP          quem gravou o quê, alterações e erros (oculta)
  * Rodar de novo só cria o que faltar; nada que já foi gravado é apagado.
  */
@@ -21,6 +22,10 @@ function setup() {
   criar(CONFIG.ABA_LOG, [{ titulo: 'Quando', tipo: 'datahora' }, { titulo: 'Evento', tipo: 'texto' }, { titulo: 'Usuário', tipo: 'texto' }, { titulo: 'Detalhe', tipo: 'texto' }], true);
   criar(CONFIG.ABA_TERCEIROS, CAMPOS_TERCEIRO);
   criar(CONFIG.ABA_NOTAS, CAMPOS_NOTA);
+  criar(CONFIG.ABA_FRETES, CAMPOS_FRETE);
+  criar(CONFIG.ABA_FRETES_HIST, CAMPOS_FRETE_HIST);
+  criar(CONFIG.ABA_SINCRONIZACOES, CAMPOS_SINCRONIZACAO);
+  if (!idPlanilhaFrete_()) msg.push('Frete: defina a propriedade de script FRETE_PLANILHA_ID (ID da planilha de frete) e rode "instalarSincronizacaoFrete".');
 
   // Cadastro vazio: copia Motorista, Placa e Tipo de veículo da aba mensal mais recente.
   var t = lerAba_(CONFIG.ABA_TERCEIROS, CAMPOS_TERCEIRO);

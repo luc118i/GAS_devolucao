@@ -46,7 +46,7 @@ function formatarData(d, formato) {
 function criarAmbiente(inicial) {
   inicial = inicial || {};
   const base = {
-    manifestos: (inicial.manifestos || []).slice(), terceiros: (inicial.terceiros || []).slice(), importacoes: [], notas: [], log: [],
+    manifestos: (inicial.manifestos || []).slice(), terceiros: (inicial.terceiros || []).slice(), importacoes: [], notas: [], log: [], fretes: [], fretesHist: [], sincronizacoes: [], origemFrete: inicial.origemFrete || null, props: Object.assign({ FRETE_PLANILHA_ID: 'planilha-frete-teste' }, inicial.props || {}),
     pronto: inicial.pronto !== false
   };
   const cache = {};
@@ -62,6 +62,8 @@ function criarAmbiente(inicial) {
   const ctx = vm.createContext({
     console, Utilities,
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo', getActiveUser: () => ({ getEmail: () => inicial.usuario || 'teste@local' }), getEffectiveUser: () => ({ getEmail: () => 'app@local' }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in base.props ? base.props[k] : null), setProperty: (k, v) => { base.props[k] = v; } }) },
+    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyHours: () => ({ create: () => {} }) }) }), deleteTrigger: () => {} },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) }
   });
@@ -79,6 +81,17 @@ function criarAmbiente(inicial) {
   ctx.repoNotasPronto_ = () => true;
   ctx.repoLerNotas_ = () => clonar(base.notas);
   ctx.repoGravarNota_ = n => { base.notas.push(clonar(n)); };
+  ctx.repoFretePronto_ = () => true;
+  ctx.repoLerOrigemFrete_ = () => {
+    if (!base.origemFrete) throw new Error('A planilha de frete não está configurada.');
+    return { valores: clonar(base.origemFrete), planilhaId: 'planilha-frete-teste', gid: '123', aba: 'ENTREGA & TONELADA 2', titulo: 'Frete (teste)' };
+  };
+  ctx.repoLerFretes_ = () => base.fretes.map((f, i) => Object.assign(clonar(f), { _linha: i + 2 }));
+  ctx.repoLerFreteHist_ = () => clonar(base.fretesHist);
+  ctx.repoLerSincronizacoes_ = () => clonar(base.sincronizacoes);
+  ctx.repoGravarFretes_ = (finais, hist, registro) => {
+    base.fretes = clonar(finais); base.fretesHist = base.fretesHist.concat(clonar(hist)); base.sincronizacoes.push(clonar(registro));
+  };
   ctx.registrarLog_ =(tipo, usuario, detalhe) => { base.log.push({ tipo, usuario, detalhe: String(detalhe) }); };
   ctx.repoGravar_ = (pacote, meta, registro) => {
     pacote.alterados.forEach(a => {

@@ -192,6 +192,75 @@ function repoGravar_(pacote, meta, registro) {
   SpreadsheetApp.flush();
 }
 
+// ── frete (Fase 3) ──────────────────────────────────────────────────────────
+
+/** As abas do frete já foram criadas pelo setup? */
+function repoFretePronto_() {
+  var ss = planilha_();
+  return [CONFIG.ABA_FRETES, CONFIG.ABA_FRETES_HIST, CONFIG.ABA_SINCRONIZACOES].every(function (n) { return !!ss.getSheetByName(n); });
+}
+
+function idPlanilhaFrete_() {
+  return PropertiesService.getScriptProperties().getProperty('FRETE_PLANILHA_ID') || '';
+}
+
+/**
+ * Lê (somente leitura) a aba de frete da outra planilha. Datas viram "yyyy-MM-dd"; o resto vem como está.
+ * Só as colunas até a última que o app usa são lidas.
+ * @return {{valores: Array[], planilhaId: string, gid: string, aba: string, titulo: string}}
+ */
+function repoLerOrigemFrete_() {
+  var id = idPlanilhaFrete_();
+  if (!id) throw new Error('A planilha de frete não está configurada. No editor do Apps Script: Configurações do projeto → Propriedades do script → FRETE_PLANILHA_ID (o ID que aparece na URL da planilha).');
+  var ss;
+  try { ss = SpreadsheetApp.openById(id); }
+  catch (e) { throw new Error('Não consegui abrir a planilha de frete. Confira o FRETE_PLANILHA_ID e se a conta que executa o app (' + executaComo_() + ') tem acesso a ela.'); }
+  var sh = ss.getSheetByName(CONFIG.FRETE.ABA_ORIGEM);
+  if (!sh) throw new Error('A planilha de frete não tem a aba "' + CONFIG.FRETE.ABA_ORIGEM + '". Ela foi renomeada? (CONFIG.FRETE.ABA_ORIGEM)');
+  var ult = sh.getLastRow(), larg = Math.min(sh.getLastColumn(), 40);
+  if (ult < 2) throw new Error('A aba "' + CONFIG.FRETE.ABA_ORIGEM + '" está vazia.');
+  var valores = sh.getRange(1, 1, ult, larg).getValues();
+  var fuso = fuso_();
+  for (var i = 0; i < valores.length; i++) {
+    for (var j = 0; j < larg; j++) if (valores[i][j] instanceof Date) valores[i][j] = Utilities.formatDate(valores[i][j], fuso, 'yyyy-MM-dd');
+  }
+  return { valores: valores, planilhaId: id, gid: String(sh.getSheetId()), aba: sh.getName(), titulo: ss.getName() };
+}
+
+function repoLerFretes_() {
+  return lerAba_(CONFIG.ABA_FRETES, CAMPOS_FRETE).objetos.filter(function (o) { return o.chave; });
+}
+
+function repoLerFreteHist_() {
+  return lerAba_(CONFIG.ABA_FRETES_HIST, CAMPOS_FRETE_HIST).objetos.filter(function (o) { return o.evento; });
+}
+
+function repoLerSincronizacoes_() {
+  return lerAba_(CONFIG.ABA_SINCRONIZACOES, CAMPOS_SINCRONIZACAO).objetos.filter(function (o) { return o.id; });
+}
+
+/**
+ * Grava uma sincronização: reescreve a APP_FRETES por cima (o estado final sempre tem pelo menos as linhas
+ * que já existiam, então nada sobra para apagar), acrescenta a trilha e registra a sincronização.
+ */
+function repoGravarFretes_(finais, hist, registro) {
+  var aba = lerAba_(CONFIG.ABA_FRETES, CAMPOS_FRETE);
+  var formatos = formatosDaLinha_(CAMPOS_FRETE, aba.mapa, aba.largura);
+  if (finais.length) {
+    var falta = finais.length + 1 - aba.sheet.getMaxRows();
+    if (falta > 0) aba.sheet.insertRowsAfter(aba.sheet.getMaxRows(), falta);
+    var linhas = finais.map(function (f) { return linhaDeObjeto_(f, CAMPOS_FRETE, aba.mapa, aba.largura); });
+    aba.sheet.getRange(2, 1, linhas.length, aba.largura).setNumberFormats(linhas.map(function () { return formatos; })).setValues(linhas);
+  }
+  if (hist.length) {
+    var h = lerAba_(CONFIG.ABA_FRETES_HIST, CAMPOS_FRETE_HIST);
+    anexarLinhas_(h.sheet, hist.map(function (x) { return linhaDeObjeto_(x, CAMPOS_FRETE_HIST, h.mapa, h.largura); }), formatosDaLinha_(CAMPOS_FRETE_HIST, h.mapa, h.largura));
+  }
+  var s = lerAba_(CONFIG.ABA_SINCRONIZACOES, CAMPOS_SINCRONIZACAO);
+  anexarLinhas_(s.sheet, [linhaDeObjeto_(registro, CAMPOS_SINCRONIZACAO, s.mapa, s.largura)], formatosDaLinha_(CAMPOS_SINCRONIZACAO, s.mapa, s.largura));
+  SpreadsheetApp.flush();
+}
+
 // ── LOG_APP ─────────────────────────────────────────────────────────────────
 
 /** Uma linha por evento: importações (quem gravou o quê), alterações de manifesto e erros. */

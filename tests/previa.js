@@ -6,6 +6,7 @@
  *   node tests/previa.js [--porta 8765] [--controle "<[SR] Controle tercerizados.xlsx>"] [--amostra "<relatorio.ods>"]
  *
  *   --controle  copia o cadastro de terceiros da aba mensal mais recente da planilha exportada em .xlsx
+ *   --frete     matriz de valores (JSON) da aba de frete, no lugar da leitura da planilha do Google
  *   --amostra   deixa o arquivo disponível em /amostra (usado nos testes automáticos da tela)
  * Não faz parte do Apps Script (ignorado pelo .claspignore).
  */
@@ -33,7 +34,7 @@ function terceirosDoControle(arquivo, ctx) {
   return { nome, lista: ctx.terceirosDaAbaMensal(linhas.map(l => Array.from(l))) };
 }
 
-const amb = criarAmbiente({ usuario: 'previa@local' });
+const amb = criarAmbiente({ usuario: 'previa@local', origemFrete: opcao('frete') ? JSON.parse(fs.readFileSync(opcao('frete'), 'utf8')) : null });
 if (opcao('controle')) {
   const t = terceirosDoControle(opcao('controle'), amb.ctx);
   t.lista.forEach(x => amb.base.terceiros.push({ apelido: x.apelido, placas: x.placas, tipo: x.tipo, codigos: '', nomeSantri: '', ativo: true, origem: 'Aba ' + t.nome }));

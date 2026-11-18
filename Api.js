@@ -45,7 +45,7 @@ function iniciar() {
     var pronto = repoPronto_();
     return {
       usuario: usuario_(), versao: CONFIG.VERSAO, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
-      campoValor: tituloCampo(CONFIG.CAMPO_VALOR)
+      campoValor: tituloCampo(CONFIG.CAMPO_VALOR), toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO
     };
   });
 }
@@ -248,6 +248,158 @@ function salvarNota(bruta) {
     } finally {
       trava.releaseLock();
     }
+  });
+}
+
+// ── auditoria de frete (Fase 3) ─────────────────────────────────────────────
+
+function exigirFrete_() {
+  if (!repoPronto_() || !repoFretePronto_()) throw new Error('As abas do frete (' + CONFIG.ABA_FRETES + ', ' + CONFIG.ABA_FRETES_HIST + ', ' + CONFIG.ABA_SINCRONIZACOES + ') ainda não existem. Rode a função "setup" no editor do Apps Script.');
+}
+
+function propriedadeScript_(chave, valor) {
+  var p = PropertiesService.getScriptProperties();
+  if (valor === undefined) return p.getProperty(chave) || '';
+  p.setProperty(chave, valor);
+  return valor;
+}
+
+/**
+ * Lê a planilha de frete, compara com a cópia gravada e registra o que mudou (a planilha de origem não é alterada).
+ * Rodar de novo sem mudança na origem não grava nada.
+ */
+function sincronizarFrete_(usuario, forcar) {
+  var trava = LockService.getScriptLock();
+  if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
+  try {
+    exigirFrete_();
+    var origem = repoLerOrigemFrete_();
+    var lido = interpretarOrigemFrete(origem.valores);
+    if (!lido.linhas.length) throw new Error('A planilha de frete foi lida, mas não achei nenhum pedido com manifesto. Nada foi gravado.');
+    var atuais = repoLerFretes_();
+    var quando = agoraTexto_(), id = 'SYNC-' + agoraTexto_('yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 4);
+    var r = aplicarSincronizacaoFrete(lido.linhas, atuais, { id: id, quando: quando, usuario: usuario });
+    var ativasAntes = atuais.filter(function (a) { return a.situacao !== 'Removido'; }).length;
+    if (!forcar && r.resumo.removidas > 50 && r.resumo.removidas > ativasAntes * CONFIG.FRETE.LIMITE_REMOCAO) {
+      throw new Error('A leitura faria sumir ' + r.resumo.removidas + ' de ' + ativasAntes + ' linhas de frete. Parece que a aba foi apagada ou filtrada. Nada foi gravado: confira a planilha de frete (ou confirme a sincronização forçada).');
+    }
+    propriedadeScript_('FRETE_ULTIMA_LEITURA', quando);
+    var manifestos = {}, pago = 0;
+    lido.linhas.forEach(function (l) { manifestos[l.manifesto] = true; if (typeof l.valorPago === 'number') pago += l.valorPago; });
+    var resultado = {
+      id: id, quando: quando, gravou: !!r.resumo.mudou, lidas: lido.linhas.length, novos: r.resumo.novos, alteradas: r.resumo.alteradas,
+      removidas: r.resumo.removidas, voltaram: r.resumo.voltaram, iguais: r.resumo.iguais, ignoradas: lido.ignoradas, reservadas: lido.reservadas,
+      manifestos: Object.keys(manifestos).length, valorPago: arredondar2(pago), avisos: lido.avisos, baseInicial: r.resumo.baseInicial
+    };
+    if (!r.resumo.mudou) return resultado;
+    repoGravarFretes_(r.finais, r.hist, {
+      id: id, quando: quando, usuario: usuario, origem: origem.aba, planilhaId: origem.planilhaId, gid: origem.gid, lidas: resultado.lidas,
+      novos: r.resumo.novos, alteradas: r.resumo.alteradas, removidas: r.resumo.removidas, iguais: r.resumo.iguais, ignoradas: lido.ignoradas,
+      manifestos: resultado.manifestos, valorPago: resultado.valorPago, avisos: lido.avisos.join(' | ').slice(0, 1000)
+    });
+    registrarLog_('FRETE SINCRONIZADO', usuario, JSON.stringify({ id: id, novos: r.resumo.novos, alteradas: r.resumo.alteradas, removidas: r.resumo.removidas }));
+    return resultado;
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+/** Botão "Sincronizar agora" da tela. */
+function sincronizarFrete(forcar) {
+  return api_('sincronizarFrete', function () { return sincronizarFrete_(usuario_() || 'tela', forcar === true); });
+}
+
+/** Chamada pelo gatilho de tempo (veja instalarSincronizacaoFrete). */
+function sincronizarFreteAgendado() {
+  return api_('sincronizarFreteAgendado', function () { return sincronizarFrete_('gatilho (automático)', false); });
+}
+
+/** Rode uma vez no editor: cria o gatilho que lê a planilha de frete a cada hora. */
+function instalarSincronizacaoFrete() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'sincronizarFreteAgendado') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('sincronizarFreteAgendado').timeBased().everyHours(1).create();
+  var msg = 'Gatilho criado: a planilha de frete será lida a cada hora (função sincronizarFreteAgendado).';
+  console.log(msg);
+  return msg;
+}
+
+function origemFrete_(sincs) {
+  var ult = sincs[sincs.length - 1];
+  if (!ult || !ult.planilhaId) return null;
+  return { url: 'https://docs.google.com/spreadsheets/d/' + ult.planilhaId + '/edit#gid=' + ult.gid, aba: ult.origem };
+}
+
+/** Auditoria do período: manifestos do Santri × planilha de frete, com acréscimos e alertas. */
+function consultarFrete(de, ate) {
+  return api_('consultarFrete', function () {
+    if (!isoValida(de) || !isoValida(ate) || ate < de) throw new Error('Período inválido.');
+    if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
+    if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
+    if (!repoFretePronto_()) return { pronto: false };
+    var fretes = repoLerFretes_(), sincs = repoLerSincronizacoes_();
+    var res = auditarFretePeriodo(repoLerManifestos_(), fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate);
+    var ult = sincs[sincs.length - 1] || null;
+    res.pronto = true;
+    res.configurado = !!idPlanilhaFrete_();
+    res.base = { pedidos: fretes.filter(function (f) { return f.situacao !== 'Removido'; }).length, removidos: fretes.filter(function (f) { return f.situacao === 'Removido'; }).length };
+    res.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA');
+    res.ultimaMudanca = ult ? { quando: ult.quando, usuario: ult.usuario, novos: ult.novos, alteradas: ult.alteradas, removidas: ult.removidas } : null;
+    res.origem = origemFrete_(sincs);
+    res.tolerancia = CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
+    return res;
+  });
+}
+
+/**
+ * Dossiê de um manifesto para justificar o frete: dados do Santri, cada pedido com o cálculo da tabela, o valor pago,
+ * os acréscimos e seus motivos, a trilha de alterações na planilha de frete e as NFs que cobrem a semana.
+ */
+function dossieFrete(manifesto) {
+  return api_('dossieFrete', function () {
+    exigirFrete_();
+    var num = Math.round(Number(manifesto));
+    if (!num) throw new Error('Informe o número do manifesto.');
+    var todos = repoLerFretes_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_(), sincs = repoLerSincronizacoes_();
+    var doSantri = repoLerManifestos_().filter(function (m) { return m.manifesto === num; });
+    var m = doSantri.filter(function (x) { return !ehCancelado(x.status); })[0] || doSantri[0] || null;
+    var linhas = todos.filter(function (l) { return l.manifesto === num && l.situacao !== 'Removido'; });
+    var removidas = todos.filter(function (l) { return l.manifesto === num && l.situacao === 'Removido'; });
+    if (!m && !linhas.length && !removidas.length) throw new Error('Manifesto ' + num + ' não existe no Santri importado nem na planilha de frete.');
+
+    var idx = indexarTerceiros(terceiros), t = m ? vincularTerceiro(m, idx).terceiro : null;
+    var emVarios = pedidosEmVariosManifestos(todos), outros = {};
+    linhas.forEach(function (l) { if (emVarios[l.pedido]) outros[l.pedido] = emVarios[l.pedido].filter(function (x) { return x !== num; }); });
+    var dia = m ? dataHoraBR(m.cadastro) : null, dataRef = dia && !dia.invalida ? dia.iso : (linhas[0] ? linhas[0].data : '');
+    var cob = intervalosCobertos_(importacoes, null).some(function (r) { return dataRef >= r.de && dataRef <= r.ate; });
+    var auditoria = auditarManifestoFrete(m, linhas, { pedidoEmOutros: outros, terceiro: t, baseCobre: cob });
+
+    var pedidosOutros = {};
+    Object.keys(outros).forEach(function (p) {
+      pedidosOutros[p] = outros[p].map(function (n) {
+        var ls = todos.filter(function (l) { return l.manifesto === n && l.pedido === p && l.situacao !== 'Removido'; });
+        return { manifesto: n, data: ls[0] ? ls[0].data : '', valor: ls[0] ? ls[0].valor : null };
+      });
+    });
+
+    var notas = [];
+    if (t) {
+      var alvo = normalizar(t.apelido), semana = m && m.semana ? m.semana : dataRef ? segundaDaSemana(dataRef) : '';
+      repoNotasPronto_() && repoLerNotas_().forEach(function (n) {
+        if (normalizar(n.terceiro) === alvo && semana && n.inicio <= semana && n.fim >= semana) notas.push({ numero: n.numero, emissao: n.emissao, valor: n.valor, inicio: n.inicio, fim: n.fim, arquivo: n.arquivo });
+      });
+    }
+    var historico = repoLerFreteHist_().filter(function (h) { return h.manifesto === num; })
+      .sort(function (a, b) { return chaveDataHora_(b.quando) < chaveDataHora_(a.quando) ? -1 : 1; }).slice(0, 100);
+
+    return {
+      manifesto: num, auditoria: auditoria, terceiro: t ? t.apelido : '',
+      santri: m ? {
+        empresa: m.empresa, status: m.status, cadastro: m.cadastro, baixa: m.baixa, motorista: m.motorista, veiculo: m.veiculo, valor: m[CONFIG.CAMPO_VALOR],
+        campoValor: tituloCampo(CONFIG.CAMPO_VALOR), entregas: m.qtdEntregas, enderecos: m.qtdEnderecos, importacao: m.importacao, arquivo: m.arquivo, linhaArquivo: m.linhaArquivo
+      } : null,
+      removidas: removidas.map(function (l) { return { pedido: l.pedido, valor: l.valor, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, removidoEm: l.alteradoEm }; }),
+      pedidosEmOutros: pedidosOutros, notas: notas, historico: historico, origem: origemFrete_(sincs)
+    };
   });
 }
 

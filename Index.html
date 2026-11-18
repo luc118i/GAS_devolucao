@@ -35,6 +35,7 @@
           <p id="homeSub">Total por terceiro, de segunda a domingo, pela data de cadastro do manifesto</p>
         </div>
         <div class="pagina-acoes">
+          <button type="button" class="btn leve" id="btnFrete">Auditoria de frete</button>
           <button type="button" class="btn leve" id="btnNotas">Notas fiscais</button>
           <button type="button" class="btn leve" id="btnHistorico">Importações</button>
           <button type="button" class="btn primario" id="btnImportar">
@@ -144,6 +145,55 @@
       <div class="lista-ocorrencias" id="notasLista"></div>
     </div>
 
+    <!-- ═══════════════ AUDITORIA DE FRETE (Fase 3) ═══════════════ -->
+    <div class="pagina oculto" id="viewFrete">
+      <button type="button" class="voltar" id="btnVoltarFrete">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <div class="pagina-topo">
+        <div>
+          <h1>Auditoria de frete</h1>
+          <p>Cada manifesto do Santri contra a planilha de frete: valor pago, tabela, acréscimos e a justificativa de cada um.</p>
+        </div>
+      </div>
+      <div id="frAviso"></div>
+      <div class="fr-sync" id="frSync"></div>
+
+      <div class="filtros" role="search">
+        <div class="nav-semana">
+          <button type="button" class="btn-icone" id="frAnterior" aria-label="Período anterior">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="chip-periodo" style="cursor:default">
+            <span class="rotulo" id="frRotulo">Semana</span>
+            <span class="faixa num" id="frFaixa"></span>
+          </div>
+          <button type="button" class="btn-icone" id="frProximo" aria-label="Próximo período">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <label class="sr-only" for="frIrData">Ir para o período do dia</label>
+        <input type="date" id="frIrData" title="Ir para o período deste dia" style="max-width: 160px">
+        <div class="campo-busca">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input type="search" id="frBusca" placeholder="Filtrar por manifesto, terceiro, placa…" aria-label="Filtrar a lista">
+        </div>
+        <div class="campo-busca">
+          <input type="text" id="frManifesto" inputmode="numeric" placeholder="Abrir manifesto nº (Enter)" aria-label="Abrir o dossiê de um manifesto" style="padding-left: 12px">
+        </div>
+        <div class="modo-vista" id="frModo" role="group" aria-label="Período exibido">
+          <button type="button" class="modo" data-modo="semana" aria-pressed="true">Semana</button>
+          <button type="button" class="modo" data-modo="mes" aria-pressed="false">Mês</button>
+        </div>
+      </div>
+
+      <div class="indicadores" id="frIndicadores"></div>
+      <details class="fr-bloco oculto" id="frMotivos"></details>
+      <div class="fr-chips" id="frChips" role="group" aria-label="Filtrar manifestos"></div>
+      <div class="lista-ocorrencias" id="frLista" aria-live="polite"></div>
+    </div>
+
     <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
     <div class="pagina oculto" id="viewHistorico">
       <button type="button" class="voltar" id="btnVoltarHistorico">
@@ -212,5 +262,6 @@
   <?!= incluir_('Home'); ?>
   <?!= incluir_('Importar'); ?>
   <?!= incluir_('Notas'); ?>
+  <?!= incluir_('Frete'); ?>
 </body>
 </html>

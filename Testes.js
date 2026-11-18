@@ -187,6 +187,82 @@ function testarRegras() {
   var outra = normalizarNota({ terceiro: 'Carlão', numero: '14', emissao: '17/11/2026 09:00', valor: '100', inicio: '2026-11-08', fim: '2026-11-14' }).n;
   igual('período sobreposto avisa', validarNotaContraExistentes(outra, [gravada]).avisos.length, 1);
 
+  // ── Fase 3: frete ──
+  igual('tabela entrega', valorDaTabela('ENTREGA', 45, 85), 85);
+  igual('tabela tonelada', valorDaTabela('TONELADA', 2025, 90), 182.25);
+  igual('tabela noturna é fixa', valorDaTabela('NOTURNA', 3772, 1800), 1800);
+  igual('tabela tipo desconhecido', valorDaTabela('XPTO', 10, 5), null);
+
+  var cabF = ['Responsável', 'DATA', 'MÊS', 'PEDIDO', 'PESO', 'Custo por', 'TIPO', 'VALOR', 'MANIFESTO', 'Motorista', '', 'Valor Pago', 'Extra Manual', 'Motivo'];
+  var origem = [
+    [',', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+    cabF,
+    ['', '2026-11-02', 'nov.', 6001, 2000, 90, 'TONELADA', 180, 200001, 'Carlão', '', 1000, '', ''],
+    ['', '2026-11-02', 'nov.', 6002, 45, 85, 'ENTREGA', 85, 200001, 'Carlão', '', '', '', ''],
+    ['', '2026-11-03', 'nov.', 6003, 10, 85, 'ENTREGA', 85, 200002, 'Ismael', '', 85, '', ''],
+    ['', '', '', '', '', '', '', '', 200003, '', '', '', '', ''],
+    ['', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+    ['', '2026-11-03', 'nov.', 6003, 10, 85, 'ENTREGA', 85, 200002, 'Ismael', '', '', '', '']
+  ];
+  var lf = interpretarOrigemFrete(origem);
+  igual('frete: linhas lidas', lf.linhas.length, 4);
+  igual('frete: reservada não conta', [lf.reservadas, lf.ignoradas], [1, 0]);
+  igual('frete: linha na origem', lf.linhas[0].linhaOrigem, 3);
+  igual('frete: chave repetida ganha ocorrência', lf.linhas[2].chave + ' ' + lf.linhas[3].chave, '200002|6003|1 200002|6003|2');
+  lanca('frete: layout mudou', function () { interpretarOrigemFrete([['A', 'B'], [1, 2]]); }, 'não tem as colunas');
+
+  var meta = function (id) { return { id: id, quando: '18/11/2026 10:00:00', usuario: 't' }; };
+  var s1 = aplicarSincronizacaoFrete(lf.linhas, [], meta('S1'));
+  igual('sync inicial: tudo novo, sem trilha', [s1.resumo.novos, s1.resumo.baseInicial, s1.hist.length], [4, true, 0]);
+  var gravadas = s1.finais.map(function (f, i) { return Object.assign({}, f, { _linha: i + 2 }); });
+  var s2 = aplicarSincronizacaoFrete(lf.linhas, gravadas, meta('S2'));
+  igual('sync igual não muda nada', [s2.resumo.mudou, s2.resumo.iguais, s2.hist.length], [false, 4, 0]);
+  var alt = JSON.parse(JSON.stringify(lf.linhas)); alt[0].valorPago = 1100; alt[1].motivo = 'noturna'; alt.splice(2, 1);
+  alt.push({ manifesto: 200004, pedido: '7001', data: '2026-11-04', peso: 5, custo: 100, tipo: 'ENTREGA', valor: 100, valorPago: 100, linhaOrigem: 20, chave: '200004|7001|1' });
+  var s3 = aplicarSincronizacaoFrete(alt, gravadas, meta('S3'));
+  igual('sync: contagens', [s3.resumo.alteradas, s3.resumo.removidas, s3.resumo.novos], [2, 1, 1]);
+  igual('sync: trilha com antes e depois', s3.hist.filter(function (h) { return h.evento === 'ALTERADO'; }).map(function (h) { return [h.campo, h.de, h.para]; }),
+    [['Valor pago', '1000', '1100'], ['Motivo', '(vazio)', 'noturna']]);
+  igual('sync: removido fica marcado, não some', s3.finais.filter(function (f) { return f.situacao === 'Removido'; }).map(function (f) { return f.chave; }), ['200002|6003|1']);
+  igual('sync: preserva a primeira leitura', s3.finais[0].primeiraLeitura, '18/11/2026 10:00:00');
+  var gravadas3 = s3.finais.map(function (f, i) { return Object.assign({}, f, { _linha: i + 2 }); });
+  igual('sync: reaparece', aplicarSincronizacaoFrete(lf.linhas.concat([alt[alt.length - 1]]), gravadas3, meta('S4')).hist.some(function (h) { return h.evento === 'REAPARECEU'; }), true);
+
+  // auditoria de um manifesto
+  var mS = function (v, st) { return { manifesto: 200001, status: st || 'Baixado', adicionalManual: v, cadastro: '02/11/2026 08:00:00', nomeMotorista: 'CARLOS', motorista: '1 - CARLOS', qtdEntregas: 2, semana: '2026-11-02' }; };
+  var fl = function (o) { return Object.assign({ manifesto: 200001, pedido: '1', data: '2026-11-02', tipo: 'ENTREGA', custo: 85, peso: 10, valor: 85, motorista: 'Carlão', valorPago: null, extra: null, motivo: '' }, o); };
+  var ctxF = { tolerancia: 10, pedidoEmOutros: {}, terceiro: { apelido: 'Carlão', nomeSantri: 'CARLOS' }, baseCobre: true };
+  var linhas2 = [fl({ pedido: '1', tipo: 'TONELADA', peso: 2000, custo: 90, valor: 180, valorPago: 270 }), fl({ pedido: '2', valor: 85 })];
+  igual('frete: arredondamento confere', [auditarManifestoFrete(mS(270), linhas2, ctxF).status, auditarManifestoFrete(mS(270), linhas2, ctxF).residual], ['OK', 5]);
+  var a1f = auditarManifestoFrete(mS(270), [fl({ valorPago: 270, tipo: 'ENTREGA', valor: 85 }), fl({ pedido: '2', valor: 85 })], ctxF);
+  igual('frete: acréscimo sem motivo', [a1f.status, a1f.nivel, a1f.acrescimo], ['ACRESCIMO_SEM_MOTIVO', 'erro', 100]);
+  var a2f = auditarManifestoFrete(mS(270), [fl({ valorPago: 270, extra: 100, motivo: 'FORA DE ROTA' }), fl({ pedido: '2', valor: 85 })], ctxF);
+  igual('frete: acréscimo justificado', [a2f.status, a2f.nivel], ['ACRESCIMO_JUSTIFICADO', 'ok']);
+  var a3f = auditarManifestoFrete(mS(270), [fl({ valorPago: 270, motivo: 'combinado' }), fl({ pedido: '2', valor: 85 })], ctxF);
+  igual('frete: só motivo escrito', [a3f.status, a3f.nivel], ['ACRESCIMO_COM_MOTIVO', 'aviso']);
+  igual('frete: valor diverge do Santri', [auditarManifestoFrete(mS(300), linhas2, ctxF).status, auditarManifestoFrete(mS(300), linhas2, ctxF).nivel], ['VALOR_DIVERGENTE', 'erro']);
+  igual('frete: baixado sem frete', auditarManifestoFrete(mS(270), [], ctxF).status, 'SEM_FRETE');
+  igual('frete: aberto sem frete é só aviso', auditarManifestoFrete(mS(null, 'Em conferência'), [], ctxF).nivel, 'aviso');
+  igual('frete: só na planilha, base cobre', auditarManifestoFrete(null, linhas2, ctxF).status, 'SEM_SANTRI');
+  igual('frete: só na planilha, base não cobre', auditarManifestoFrete(null, linhas2, Object.assign({}, ctxF, { baseCobre: false })).status, 'FORA_DA_BASE');
+  igual('frete: cancelado com pagamento', auditarManifestoFrete(mS(0, 'Cancelado'), linhas2, ctxF).status, 'CANCELADO_COM_PAGAMENTO');
+  igual('frete: pago abaixo da tabela', auditarManifestoFrete(mS(100), [fl({ valorPago: 100 }), fl({ pedido: '2', valor: 85 })], ctxF).status, 'PAGO_A_MENOS');
+  igual('frete: tabela que não bate com o cálculo', auditarManifestoFrete(mS(null), [fl({ tipo: 'TONELADA', peso: 1000, custo: 90, valor: 50, valorPago: 50 })], ctxF).achados.some(function (a) { return a.codigo === 'TABELA_DIVERGE'; }), true);
+  igual('frete: motivos agrupados', [categoriaDoMotivo('entrega fora de rota').id, categoriaDoMotivo('motoboy').id, categoriaDoMotivo('').id, categoriaDoMotivo('xyz').id], ['ROTA', 'MOTOBOY', 'SEM_MOTIVO', 'OUTROS']);
+
+  // auditoria do período: 3 manifestos do Santri, 1 só na planilha de frete
+  var baseF = [Object.assign(mS(1000), { chave: '1-200001', veiculo: 'AAA-0001', codMotorista: '1' }),
+    Object.assign(mS(85), { chave: '1-200002', manifesto: 200002, veiculo: 'AAA-0001', codMotorista: '1' }),
+    Object.assign(mS(500), { chave: '1-200003', manifesto: 200003, veiculo: 'AAA-0001', codMotorista: '1' })];
+  var fretesF = lf.linhas.map(function (l) { return Object.assign({}, l, { situacao: 'Ativo' }); }).filter(function (l) { return l.chave !== '200002|6003|2'; });
+  fretesF.push({ manifesto: 200009, pedido: '9', data: '2026-11-04', tipo: 'ENTREGA', custo: 85, peso: 1, valor: 85, valorPago: 85, situacao: 'Ativo', motorista: 'Ismael', linhaOrigem: 30 });
+  fretesF.push({ manifesto: 200001, pedido: '9', data: '2026-11-04', tipo: 'ENTREGA', custo: 85, peso: 1, valor: 85, valorPago: null, situacao: 'Ativo', motorista: 'Carlão', linhaOrigem: 31, chave: '200001|9|1' });
+  var per = auditarFretePeriodo(baseF, fretesF, [{ apelido: 'Carlão', placas: 'AAA-0001', codigos: '1', nomeSantri: 'CARLOS', ativo: true }], [{ filtros: 'Data de cadastro de 01/11/2026 até 30/11/2026' }], '2026-11-02', '2026-11-08');
+  igual('período: manifestos auditados', per.resumo.manifestos, 4);
+  igual('período: status por manifesto', per.itens.map(function (i) { return i.manifesto + ':' + i.status; }).sort(), ['200001:ACRESCIMO_SEM_MOTIVO', '200002:OK', '200003:SEM_FRETE', '200009:SEM_SANTRI']);
+  igual('período: pedido repetido entre manifestos é achado', per.itens.length > 0 && auditarManifestoFrete(baseF[0], fretesF.filter(function (l) { return l.manifesto === 200001; }), { pedidoEmOutros: { '9': [200009] }, baseCobre: true }).achados.some(function (a) { return a.codigo === 'PEDIDO_EM_OUTRO_MANIFESTO'; }), true);
+  igual('período: acréscimo total', [per.resumo.acrescimo, per.resumo.acrescimoSemMotivo, per.resumo.valorPago, per.resumo.erros], [650, 650, 1170, 2]);
+
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);
   if (falhas.length) throw new Error(texto);

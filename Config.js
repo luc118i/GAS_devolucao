@@ -20,6 +20,28 @@ var CONFIG = {
   /** Fase 2: notas fiscais dos terceiros (criada pelo setup). */
   ABA_NOTAS: 'APP_NOTAS',
 
+  /** Fase 3: auditoria de frete. A planilha de frete é lida (só leitura) e copiada para as abas abaixo. */
+  ABA_FRETES: 'APP_FRETES',
+  ABA_FRETES_HIST: 'APP_FRETES_HIST',
+  ABA_SINCRONIZACOES: 'APP_SINCRONIZACOES',
+
+  FRETE: {
+    /** ID da planilha de frete (a "[SR] Produção P.C.P."). Vem da propriedade de script FRETE_PLANILHA_ID. */
+    ABA_ORIGEM: 'ENTREGA & TONELADA 2',
+    /** Até quanto a diferença entre o Valor Pago e a soma da tabela é só arredondamento (o valor é fechado à mão). */
+    TOLERANCIA_ARREDONDAMENTO: 10,
+    /** Diferença aceita entre o Adicional manual do Santri e o Valor Pago da planilha. */
+    TOLERANCIA_VALOR: 0.01,
+    /** Se uma leitura fizer sumir mais que isto (e mais de 50 linhas), nada é gravado sem confirmação. */
+    LIMITE_REMOCAO: 0.2,
+    /** Cabeçalhos da aba de origem. As colunas são achadas pelo texto, nunca pela posição. */
+    COLUNAS: {
+      responsavel: 'Responsável', data: 'DATA', pedido: 'PEDIDO', peso: 'PESO', custo: 'Custo por', tipo: 'TIPO', valor: 'VALOR',
+      manifesto: 'MANIFESTO', motorista: 'Motorista', valorPago: 'Valor Pago', extra: 'Extra Manual', motivo: 'Motivo'
+    },
+    OBRIGATORIAS: ['pedido', 'tipo', 'valor', 'manifesto', 'valorPago']
+  },
+
   /** Coluna do relatório que vale como valor a pagar do manifesto (id em CAMPOS). */
   CAMPO_VALOR: 'adicionalManual',
 
@@ -126,6 +148,64 @@ var CAMPOS_NOTA = [
   { id: 'obs', titulo: 'Observação', tipo: 'texto' },
   { id: 'registradoEm', titulo: 'Registrado em', tipo: 'datahora' },
   { id: 'usuario', titulo: 'Registrado por', tipo: 'texto' }
+];
+
+/**
+ * Cópia do frete (APP_FRETES), uma linha por pedido da planilha de frete. Nada aqui é digitado:
+ * a aba é escrita pela sincronização. Linhas que somem da origem ficam como "Removido" (trilha de auditoria).
+ */
+var CAMPOS_FRETE = [
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'manifesto', titulo: 'Manifesto', tipo: 'inteiro' },
+  { id: 'pedido', titulo: 'Pedido', tipo: 'texto' },
+  { id: 'data', titulo: 'Data', tipo: 'data' },
+  { id: 'peso', titulo: 'Peso (kg)', tipo: 'numero' },
+  { id: 'custo', titulo: 'Custo por', tipo: 'numero' },
+  { id: 'tipo', titulo: 'Tipo', tipo: 'texto' },
+  { id: 'valor', titulo: 'Valor da tabela', tipo: 'numero' },
+  { id: 'motorista', titulo: 'Motorista (planilha)', tipo: 'texto' },
+  { id: 'valorPago', titulo: 'Valor pago', tipo: 'numero' },
+  { id: 'extra', titulo: 'Extra manual', tipo: 'numero' },
+  { id: 'motivo', titulo: 'Motivo', tipo: 'texto' },
+  { id: 'responsavel', titulo: 'Responsável', tipo: 'texto' },
+  { id: 'linhaOrigem', titulo: 'Linha na planilha de frete', tipo: 'numero' },
+  { id: 'situacao', titulo: 'Situação', tipo: 'texto' },
+  { id: 'primeiraLeitura', titulo: 'Primeira leitura', tipo: 'datahora' },
+  { id: 'ultimaLeitura', titulo: 'Última leitura', tipo: 'datahora' },
+  { id: 'alteradoEm', titulo: 'Alterado em', tipo: 'datahora' },
+  { id: 'sincronizacao', titulo: 'Sincronização', tipo: 'texto' }
+];
+
+/** Trilha de auditoria: cada mudança vista na planilha de frete entre uma leitura e outra. */
+var CAMPOS_FRETE_HIST = [
+  { id: 'quando', titulo: 'Quando', tipo: 'datahora' },
+  { id: 'sincronizacao', titulo: 'Sincronização', tipo: 'texto' },
+  { id: 'evento', titulo: 'Evento', tipo: 'texto' },
+  { id: 'manifesto', titulo: 'Manifesto', tipo: 'inteiro' },
+  { id: 'pedido', titulo: 'Pedido', tipo: 'texto' },
+  { id: 'campo', titulo: 'Campo', tipo: 'texto' },
+  { id: 'de', titulo: 'De', tipo: 'texto' },
+  { id: 'para', titulo: 'Para', tipo: 'texto' },
+  { id: 'linhaOrigem', titulo: 'Linha na planilha de frete', tipo: 'numero' },
+  { id: 'usuario', titulo: 'Usuário', tipo: 'texto' }
+];
+
+var CAMPOS_SINCRONIZACAO = [
+  { id: 'id', titulo: 'Sincronização', tipo: 'texto' },
+  { id: 'quando', titulo: 'Quando', tipo: 'datahora' },
+  { id: 'usuario', titulo: 'Usuário', tipo: 'texto' },
+  { id: 'origem', titulo: 'Aba de origem', tipo: 'texto' },
+  { id: 'planilhaId', titulo: 'ID da planilha de frete', tipo: 'texto' },
+  { id: 'gid', titulo: 'ID da aba (gid)', tipo: 'texto' },
+  { id: 'lidas', titulo: 'Linhas lidas', tipo: 'numero' },
+  { id: 'novos', titulo: 'Novas', tipo: 'numero' },
+  { id: 'alteradas', titulo: 'Alteradas', tipo: 'numero' },
+  { id: 'removidas', titulo: 'Removidas', tipo: 'numero' },
+  { id: 'iguais', titulo: 'Sem alteração', tipo: 'numero' },
+  { id: 'ignoradas', titulo: 'Ignoradas', tipo: 'numero' },
+  { id: 'manifestos', titulo: 'Manifestos', tipo: 'numero' },
+  { id: 'valorPago', titulo: 'Total valor pago', tipo: 'numero' },
+  { id: 'avisos', titulo: 'Avisos', tipo: 'texto' }
 ];
 
 var CAMPOS_IMPORTACAO = [

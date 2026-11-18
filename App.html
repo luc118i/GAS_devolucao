@@ -110,7 +110,7 @@
   });
 
   // ── navegação ────────────────────────────────────────────────────────────
-  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas' };
+  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete' };
   var viewAtual = 'home';
   var temHistorico = !!(window.google && google.script && google.script.history);
   var aoEntrar = {};
@@ -141,6 +141,8 @@
   $('btnImportar').addEventListener('click', function () { irPara('importar'); });
   $('btnHistorico').addEventListener('click', function () { irPara('historico'); });
   $('btnNotas').addEventListener('click', function () { irPara('notas'); });
+  $('btnFrete').addEventListener('click', function () { irPara('frete'); });
+  $('btnVoltarFrete').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarNotas').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarImportar').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarHistorico').addEventListener('click', function () { irPara('home'); });
@@ -161,7 +163,9 @@
       $('avatar').textContent = (cfg.usuario || '·').charAt(0).toUpperCase();
       $('versaoApp').textContent = 'versão ' + cfg.versao;
       if (window.SRHome) SRHome.iniciar(cfg);
+      if (window.SRFrete) SRFrete.iniciar(cfg);
       if (viewAtual === 'notas' && window.SRNotas) SRNotas.recarregar();
+      if (viewAtual === 'frete' && window.SRFrete) SRFrete.recarregar();
     }).catch(function (e) {
       limpar($('homeAviso')).appendChild(msg('erro', 'Não foi possível abrir: ' + erroServidor(e)));
     });
