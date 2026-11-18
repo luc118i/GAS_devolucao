@@ -160,7 +160,7 @@ precisa rodar `setup` de novo (só cria a aba que falta).
 Também avisa: manifesto em aberto (o total pode mudar), baixado depois da emissão, período que não é uma semana,
 NF emitida antes do fim do período, **NF repetida** (recusada) e **período sobreposto** a outra NF do mesmo terceiro.
 
-Arquivos: `Notas.js` (regras puras), `Notas.html` (tela), `repoLerNotas_`/`repoGravarNota_` em `Planilha.js`,
+Arquivos: `Notas.js` (regras puras), `NotasTela.html` (tela), `repoLerNotas_`/`repoGravarNota_` em `Planilha.js`,
 `listarNotas`/`previaNota`/`salvarNota` em `Api.js`.
 
 ## Fase 3: auditoria de frete
