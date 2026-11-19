@@ -11,6 +11,7 @@
     NOVO: { rotulo: 'Novo', tom: 'ok' },
     ATUALIZA: { rotulo: 'Atualiza', tom: 'info' },
     IGUAL: { rotulo: 'Sem alteração', tom: 'neutro' },
+    IGNORADO: { rotulo: 'Da casa (ignorado)', tom: 'neutro' },
     ERRO: { rotulo: 'Erro', tom: 'erro' }
   };
 
@@ -100,10 +101,10 @@
     var tabela = h('table', {}, [
       h('thead', {}, h('tr', {}, [
         h('th', { class: 'dir' }, 'Linha'), h('th', {}, 'Situação'), h('th', { class: 'dir' }, 'Manifesto'), h('th', {}, 'Data de cadastro'), h('th', {}, 'Semana'),
-        h('th', {}, 'Terceiro'), h('th', {}, 'Placa'), h('th', {}, 'Status'), h('th', { class: 'dir' }, st.previa.campoValor), h('th', {}, 'Observações')
+        h('th', {}, 'Terceiro'), h('th', {}, 'Placa'), h('th', {}, 'Status'), h('th', { class: 'dir' }, SR.cfg.rotuloValor), h('th', {}, 'Observações')
       ])),
       h('tbody', {}, corte.map(function (l) {
-        var s = SITUACOES[l.situacao];
+        var s = SITUACOES[l.situacao] || { rotulo: l.situacao, tom: 'neutro' };
         return h('tr', {}, [
           h('td', { class: 'dir' }, l.linha), h('td', {}, SR.selo(s.tom, s.rotulo)), h('td', { class: 'dir' }, h('b', { style: 'font-weight:600' }, l.manifesto)),
           h('td', {}, (l.cadastro || '—').slice(0, 16)), h('td', {}, l.semana ? SR.faixa(l.semana, SR.somarDias(l.semana, 6)) : '—'),
@@ -120,7 +121,7 @@
 
   function filtros(area) {
     var r = st.previa.resumo;
-    var opcoes = [['todos', 'Todas', r.lidas], ['NOVO', 'Novos', r.novos], ['ATUALIZA', 'Atualizam', r.atualizam], ['IGUAL', 'Sem alteração', r.iguais], ['ERRO', 'Com erro', r.erros], ['AVISO', 'Com aviso', r.comAviso]];
+    var opcoes = [['todos', 'Todas', r.lidas], ['NOVO', 'Novos', r.novos], ['ATUALIZA', 'Atualizam', r.atualizam], ['IGUAL', 'Sem alteração', r.iguais], ['IGNORADO', 'Da casa', r.ignorados], ['ERRO', 'Com erro', r.erros], ['AVISO', 'Com aviso', r.comAviso]];
     return h('div', { class: 'segmentado', role: 'tablist', 'aria-label': 'Filtrar linhas' }, opcoes.filter(function (o) { return o[0] === 'todos' || o[2] > 0; }).map(function (o) {
       return h('button', {
         type: 'button', role: 'tab', 'aria-selected': String(st.filtro === o[0]),
@@ -161,19 +162,26 @@
     ]));
 
     if (p.jaImportado) corpo.appendChild(SR.msg('aviso', 'Este mesmo arquivo já foi importado em ' + p.jaImportado.quando + (p.jaImportado.usuario ? ' por ' + p.jaImportado.usuario : '') + ' (' + p.jaImportado.id + '). Importar de novo não duplica nada: só entra o que estiver diferente.'));
-    if (!r.novos && !r.atualizam && !r.erros && r.lidas) corpo.appendChild(SR.msg('ok', 'Tudo o que está neste arquivo já está na base, sem alteração. Não há nada para gravar.'));
+    if (!r.novos && !r.atualizam && !r.erros && r.lidas) corpo.appendChild(SR.msg('ok', r.iguais ? 'Tudo o que está neste arquivo já está na base, sem alteração. Não há nada para gravar.' : 'Não há nada para gravar: os manifestos deste arquivo são de motoristas da casa.'));
 
     corpo.appendChild(bloco('O que a importação vai fazer', h('div', { class: 'indicadores' }, [
-      indicador('Novos', SR.inteiro(r.novos), r.novos ? SR.moeda(r.valorNovos) + ' em ' + p.campoValor : 'nenhum manifesto novo', r.novos ? 'ok' : ''),
+      indicador('Novos', SR.inteiro(r.novos), r.novos ? SR.moeda(r.valorNovos) + ' a pagar (Adicional manual)' : 'nenhum manifesto novo', r.novos ? 'ok' : ''),
       indicador('Atualizam', SR.inteiro(r.atualizam), r.atualizam ? 'já estavam na base e mudaram' : 'nenhum mudou'),
       indicador('Sem alteração', SR.inteiro(r.iguais), 'já na base, iguais'),
+      r.ignorados ? indicador('Da casa', SR.inteiro(r.ignorados), 'sem frete, não gravados') : null,
       indicador('Com erro', SR.inteiro(r.erros), r.erros ? 'ficam de fora da importação' : 'nenhuma linha recusada', r.erros ? 'erro' : 'ok')
     ])));
 
     var conf = p.conferencias.map(function (c) { return h('li', { class: c.tipo }, c.texto); });
     if (r.comAviso) conf.push(h('li', { class: 'aviso' }, SR.plural(r.comAviso, 'manifesto entra com aviso', 'manifestos entram com aviso') + ': veja o filtro "Com aviso" abaixo.'));
-    p.vinculosNovos.forEach(function (v) { conf.push(h('li', { class: 'info' }, 'Cadastro: ' + v.apelido + ' passa a ter o código ' + v.codigos + ' (' + v.nomeSantri + '), reconhecido pela placa.')); });
-    p.terceirosNovos.forEach(function (t) { conf.push(h('li', { class: 'info' }, 'Cadastro: "' + t.apelido + '" (' + (t.placas || 'sem placa') + ') será incluído na aba APP_TERCEIROS.')); });
+    // Muitos detalhes iguais viram uma linha só, com a lista recolhida.
+    var recolher = function (qtd, um, varios, itens) {
+      return h('li', { class: 'info' }, [qtd === 1 ? um : varios, h('details', { class: 'imp-detalhes' }, [h('summary', {}, 'Ver quais'), h('ul', {}, itens.map(function (t) { return h('li', {}, t); }))])]);
+    };
+    if (p.vinculosNovos.length) conf.push(recolher(p.vinculosNovos.length, '1 terceiro do cadastro foi reconhecido pelo Santri (a placa bate) e passa a guardar o código do motorista. ', p.vinculosNovos.length + ' terceiros do cadastro foram reconhecidos pelo Santri (a placa bate) e passam a guardar o código do motorista. ',
+      p.vinculosNovos.map(function (v) { return v.apelido + ' · código ' + v.codigos + ' (' + v.nomeSantri + ')'; })));
+    if (p.terceirosNovos.length) conf.push(recolher(p.terceirosNovos.length, '1 terceiro novo será incluído no cadastro (aba APP_TERCEIROS). ', p.terceirosNovos.length + ' terceiros novos serão incluídos no cadastro (aba APP_TERCEIROS). ',
+      p.terceirosNovos.map(function (t) { return t.apelido + ' · ' + (t.placas || 'sem placa'); })));
     if (p.filtros.length) conf.push(h('li', { class: 'info' }, 'Filtros do relatório: ' + p.filtros.join(' · ')));
     corpo.appendChild(bloco('Conferência do arquivo', h('ul', { class: 'lista-chave' }, conf)));
 
@@ -220,6 +228,7 @@
   }
 
   function mostrarSucesso(res) {
+    if (window.SRFrete) SRFrete.esquecer();   // a auditoria de frete guarda períodos e dossiês na memória: a base mudou
     var nome = st.arquivo.nome;
     SR.atualizarBarra(false);
     $('impPrevia').classList.add('oculto');
@@ -259,12 +268,12 @@
       itens.forEach(function (i) {
         lista.appendChild(h('div', { class: 'hist' }, [
           h('div', { class: 'hist-topo' }, [h('b', {}, i.arquivo || '(sem nome)'), h('span', {}, i.quando + (i.usuario ? ' · ' + i.usuario : ''))]),
-          h('div', { class: 'hist-meta' }, i.id + (i.emitido ? ' · emitido no Santri em ' + i.emitido : '') + ' · ' + SR.plural(i.lidas || 0, 'linha lida', 'linhas lidas') + ' · ' + SR.moeda(i.valor)),
+          h('div', { class: 'hist-meta' }, (i.emitido ? 'Relatório emitido no Santri em ' + i.emitido + ' · ' : '') + SR.plural(i.lidas || 0, 'manifesto lido', 'manifestos lidos') + ' · ' + SR.moeda(i.valor) + ' a pagar'),
           h('div', { class: 'hist-num' }, [
             SR.selo('ok', SR.plural(i.novos || 0, 'novo', 'novos')), i.atualizados ? SR.selo('info', SR.plural(i.atualizados, 'atualizado', 'atualizados')) : null,
             i.iguais ? SR.selo('neutro', i.iguais + ' sem alteração') : null, i.erros ? SR.selo('erro', i.erros + ' com erro') : null
           ]),
-          i.filtros ? h('div', { class: 'hist-meta' }, i.filtros) : null
+          h('details', { class: 'imp-detalhes' }, [h('summary', {}, 'Detalhes da importação'), h('div', { class: 'hist-meta' }, 'Código: ' + i.id), i.filtros ? h('div', { class: 'hist-meta' }, 'Filtros usados no relatório: ' + i.filtros) : null])
         ]));
       });
     }).catch(function (e) {

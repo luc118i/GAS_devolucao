@@ -154,7 +154,7 @@
       <div class="pagina-topo">
         <div>
           <h1>Auditoria de frete</h1>
-          <p>Compara o frete pago (planilha de frete) com o manifesto do Santri e com a tabela de preços, e mostra o motivo de cada valor acima da tabela.</p>
+          <p>Confere se o que foi pago de frete aos terceiros está de acordo com a tabela de preços e com o que o Santri registra, e mostra o motivo de cada valor pago acima da tabela.</p>
         </div>
       </div>
       <div id="frAviso"></div>
@@ -198,6 +198,7 @@
       </div>
 
       <div id="frVisaoManifestos">
+        <div id="frManchete"></div>
         <div class="indicadores" id="frIndicadores"></div>
         <details class="fr-bloco oculto" id="frLegenda"></details>
         <details class="fr-bloco oculto" id="frMotivos"></details>
@@ -224,6 +225,22 @@
         </div>
       </div>
       <div id="dsConteudo" aria-live="polite"></div>
+    </div>
+
+    <!-- ═══════════════ PÁGINA DO TERCEIRO (auditoria na semana) ═══════════════ -->
+    <div class="pagina oculto" id="viewTerceiro">
+      <div class="ds-nav">
+        <button type="button" class="voltar" id="btnVoltarTerceiro" style="margin-bottom: 0">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Manifestos por semana
+        </button>
+        <div class="navegacao oculto" id="trNavegacao" aria-label="Navegar entre os terceiros da lista">
+          <button type="button" class="btn leve pequeno" id="trAnterior" aria-label="Terceiro anterior da lista" title="Anterior (seta ←)">‹ Anterior</button>
+          <span id="trPosicao"></span>
+          <button type="button" class="btn leve pequeno" id="trProximo" aria-label="Próximo terceiro da lista" title="Próximo (seta →)">Próximo ›</button>
+        </div>
+      </div>
+      <div id="trConteudo" aria-live="polite"></div>
     </div>
 
     <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
@@ -281,7 +298,7 @@
     </div>
   </div>
 
-  <div class="carregando oculto" id="carregando" role="status" aria-live="polite">
+  <div class="carregando" id="carregando" role="status" aria-live="polite">
     <div class="carregando-cartao">
       <img class="carregando-logo" src="<?!= incluir_('Logo'); ?>" alt="Soreparos" width="156" height="30">
       <div class="giro"></div>
@@ -296,5 +313,6 @@
   <?!= incluir_('NotasTela'); ?>
   <?!= incluir_('FreteTela'); ?>
   <?!= incluir_('FretePlanilha'); ?>
+  <?!= incluir_('TerceiroTela'); ?>
 </body>
 </html>

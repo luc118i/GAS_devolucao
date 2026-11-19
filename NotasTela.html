@@ -120,7 +120,7 @@
     salvar.addEventListener('click', function () {
       salvar.disabled = true;
       SR.chamar('salvarNota', [lerForm()], 'Registrando…').then(function (r) {
-        mostrar(r, true); SR.toast('NF registrada.'); carregar();
+        mostrar(r, true); SR.toast('NF registrada.'); if (window.SRFrete) SRFrete.esquecer(); carregar();
       }).catch(function (e) { salvar.disabled = false; limpar(saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
     });
     SR.abrirPainel('Registrar NF', 'A conferência usa o período e o valor informados aqui', [

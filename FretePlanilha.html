@@ -2,8 +2,9 @@
   .pl-resumo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-5); align-items: center; justify-content: space-between; margin: var(--e-3) 0; font-size: var(--fs-sm); color: var(--texto-2); font-variant-numeric: tabular-nums; }
   .pl-resumo b { color: var(--texto); font-weight: 600; }
   .pl-resumo .pl-num { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-5); }
-  .pl-caixa { overflow: auto; max-height: 72vh; border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); }
-  .pl-tab { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1500px; font-size: var(--fs-sm); }
+  #viewFrete.larga { max-width: none; }
+  .pl-caixa { overflow: auto; max-height: calc(100vh - 250px); min-height: 360px; border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); }
+  .pl-tab { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); }
   .pl-tab thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie-2); border-bottom: 1px solid var(--borda-forte); padding: 0; text-align: left; white-space: nowrap; }
   .pl-cab { display: flex; align-items: center; gap: 2px; padding: 0 4px 0 10px; height: 38px; }
   .pl-cab.dir { justify-content: flex-end; }
@@ -16,12 +17,17 @@
   .pl-funil:hover, .pl-funil[aria-expanded="true"] { background: var(--superficie); color: var(--texto); }
   .pl-funil.ativo { color: var(--primaria); }
   .pl-funil.ativo svg { fill: currentColor; }
-  .pl-tab td { padding: 7px 10px; border-top: 1px solid var(--borda); vertical-align: top; }
+  .pl-tab td { padding: 6px 10px; border-top: 1px solid var(--borda); vertical-align: top; }
   .pl-tab tbody tr { cursor: pointer; }
   .pl-tab tbody tr:hover td { background: var(--superficie-2); }
   .pl-tab td.dir { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .pl-tab td.nw { white-space: nowrap; }
-  .pl-tab td.motivo { min-width: 180px; max-width: 280px; }
+  .pl-tab td.motivo { min-width: 220px; width: 32%; }
+  .pl-tab td.pos { color: var(--erro, #b3261e); font-weight: 600; }
+  .pl-tab td.fraco { color: var(--texto-3); }
+  .pl-frase { margin: var(--e-3) 0; font-size: var(--fs-base); color: var(--texto-2); }
+  .pl-frase b { color: var(--texto); }
+  .pl-frase.alerta b { color: var(--erro, #b3261e); }
   .pl-tab td.neg { color: var(--erro, #b3261e); }
   .pl-pop { position: fixed; z-index: 60; width: 300px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r-md); box-shadow: 0 12px 32px rgba(15, 23, 42, .18); padding: var(--e-3); font-size: var(--fs-sm); }
   .pl-pop h3 { margin: 0 0 var(--e-2); font-size: var(--fs-sm); }
@@ -29,6 +35,8 @@
   .pl-faixa { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); margin: var(--e-2) 0; }
   .pl-faixa label { font-size: var(--fs-xs); color: var(--texto-3); }
   .pl-acoes { display: flex; gap: var(--e-2); justify-content: space-between; margin-top: var(--e-3); }
+  .pl-pop.cols { width: 360px; max-height: calc(100vh - 16px); overflow: auto; }
+  .pl-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--e-2); border-top: 1px solid var(--borda); padding-top: 4px; margin-bottom: var(--e-2); }
   .pl-ordem { display: flex; gap: var(--e-2); margin-bottom: var(--e-2); }
 </style>
 <script>
@@ -37,43 +45,67 @@
   var $ = SR.$, h = SR.h, limpar = SR.limpar, moeda = SR.moeda;
   var FUNIL = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3h12l-4.5 5.5V13l-3-1.5V8.5L2 3z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   var VAZIO = '(vazio)';
-  var st = { linhas: [], filtros: {}, faixas: {}, ordem: [{ col: 'data', dir: 1 }], preset: 'todos', busca: '', limite: 300, de: '', ate: '', carga: 0, pop: null, tarifa: null };
+  var st = { linhas: [], filtros: {}, faixas: {}, ordem: [{ col: 'data', dir: 1 }], preset: 'semjust', escolheu: false, visiveis: null, reabrirCols: false, busca: '', limite: 300, de: '', ate: '', carga: 0, pop: null, tarifa: null };
 
   function dataTxt(r) { return r.data ? SR.dataBr(r.data) : ''; }
   function m(v) { return v === null || v === undefined || v === '' ? '' : moeda(v); }
   function difTxt(v) { return v === null || v === undefined ? '' : (v > 0 ? '+' : '') + moeda(v); }
 
   // id, título, tipo, valor bruto (ordenar e faixa), texto (exibir e filtrar por valor)
+  var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function mesTxt(r) { return r.data ? MESES[Number(r.data.slice(5, 7)) - 1] + '/' + r.data.slice(2, 4) : ''; }
+  // Ordem da aba "Entregas e toneladas" (Responsável … Motivo), depois a conferência. opc = só em "Mais colunas".
   var COLS = [
+    { id: 'responsavel', nome: 'Responsável', dica: 'Quem combinou ou lançou o frete, segundo a planilha.', bruto: function (r) { return r.responsavel; }, txt: function (r) { return r.responsavel; }, cls: 'nw' },
     { id: 'data', nome: 'Data', dica: 'Data do pedido na planilha de frete.', bruto: function (r) { return r.data; }, txt: dataTxt, cls: 'nw' },
-    { id: 'manifesto', nome: 'Manifesto', dica: 'Número do manifesto no Santri.', bruto: function (r) { return r.manifesto; }, txt: function (r) { return String(r.manifesto); }, cls: 'nw' },
+    { id: 'mes', nome: 'Mês', dica: 'Mês da data do pedido.', bruto: function (r) { return r.data; }, txt: mesTxt, cls: 'nw fraco' },
     { id: 'pedido', nome: 'Pedido', dica: 'Número do pedido de venda.', bruto: function (r) { return r.pedido; }, txt: function (r) { return r.pedido || ''; }, cls: 'nw' },
-    { id: 'terceiro', nome: 'Terceiro', dica: 'Terceiro do cadastro (pela placa do manifesto) ou motorista da planilha de frete.', bruto: function (r) { return r.terceiro; }, txt: function (r) { return r.terceiro; } },
-    { id: 'tipo', nome: 'Tipo', dica: 'Como o frete é cobrado: entrega (valor fixo), tonelada (por peso), noturna ou interestadual.', bruto: function (r) { return r.tipo; }, txt: function (r) { return r.tipo; }, cls: 'nw' },
+    { id: 'manifesto', nome: 'Manifesto', dica: 'Número do manifesto no Santri (a viagem). Clique na linha para abrir o dossiê.', bruto: function (r) { return r.manifesto; }, txt: function (r) { return String(r.manifesto); }, cls: 'nw' },
     { id: 'peso', nome: 'Peso (kg)', dica: 'Peso do pedido. Só conta no cálculo da tonelada.', num: true, bruto: function (r) { return r.peso; }, txt: function (r) { return r.peso === null ? '' : SR.inteiro(r.peso); } },
-    { id: 'custo', nome: 'Custo cobrado', dica: 'Coluna "Custo por" da planilha de frete: R$ por entrega ou por tonelada.', num: true, bruto: function (r) { return r.custo; }, txt: function (r) { return m(r.custo); } },
-    { id: 'referencia', nome: 'Tarifa padrão', dica: 'Tarifa em vigor para o tipo: tonelada R$ 110; entrega R$ 95 de base.', num: true, bruto: function (r) { return r.referencia; }, txt: function (r) { return m(r.referencia); } },
-    { id: 'diferenca', nome: 'Custo − tarifa', dica: 'Quanto o custo cobrado passa (+) ou fica abaixo (−) da tarifa padrão.', num: true, bruto: function (r) { return r.diferenca; }, txt: function (r) { return difTxt(r.diferenca); } },
-    { id: 'valor', nome: 'Valor do pedido', dica: 'Coluna VALOR da planilha de frete: o valor do pedido pela tabela.', num: true, bruto: function (r) { return r.valor; }, txt: function (r) { return m(r.valor); } },
-    { id: 'excesso', nome: 'Acima da tarifa (R$)', dica: 'Em reais, quanto o valor do pedido passa do que a tarifa padrão renderia.', num: true, bruto: function (r) { return r.excesso; }, txt: function (r) { return r.excesso ? moeda(r.excesso) : ''; } },
+    { id: 'custo', nome: 'Custo por', dica: 'Coluna "Custo por" da planilha de frete: R$ por entrega ou por tonelada.', num: true, bruto: function (r) { return r.custo; }, txt: function (r) { return m(r.custo); } },
+    { id: 'tipo', nome: 'Tipo', dica: 'Como o frete é cobrado: entrega (valor fixo), tonelada (por peso), noturna ou interestadual.', bruto: function (r) { return r.tipo; }, txt: function (r) { return r.tipo; }, cls: 'nw' },
+    { id: 'valor', nome: 'Valor pago', dica: 'Valor do pedido (coluna VALOR da planilha de frete): quanto foi pago por este pedido pela tabela.', num: true, bruto: function (r) { return r.valor; }, txt: function (r) { return m(r.valor); } },
+    { id: 'terceiro', nome: 'Motorista', dica: 'Terceiro do cadastro (pela placa do manifesto) ou motorista da planilha de frete.', bruto: function (r) { return r.terceiro; }, txt: function (r) { return r.terceiro; } },
     { id: 'extra', nome: 'Extra manual', dica: 'Valor adicional lançado à mão na planilha de frete.', num: true, bruto: function (r) { return r.extra; }, txt: function (r) { return r.extra ? moeda(r.extra) : ''; } },
     { id: 'motivo', nome: 'Motivo', dica: 'Justificativa escrita na planilha de frete para o valor acima da tarifa.', bruto: function (r) { return r.motivo; }, txt: function (r) { return r.motivo; }, cls: 'motivo' },
-    { id: 'categoria', nome: 'Tipo de motivo', dica: 'O texto do motivo agrupado em categorias (fora de rota, escada, motoboy…), para filtrar.', bruto: function (r) { return r.categoria; }, txt: function (r) { return r.categoria; }, cls: 'nw' },
-    { id: 'situacao', nome: 'Situação do valor', dica: 'Se o custo do pedido segue a tarifa e, quando passa dela, se tem motivo. Passe o mouse na tag para ver a explicação.', bruto: function (r) { return r.rotulo; }, txt: function (r) { return r.rotulo; }, cls: 'nw' },
-    { id: 'statusManifesto', nome: 'Resultado do manifesto', dica: 'Resultado da conferência do manifesto inteiro (valor pago × tabela × Santri).', bruto: function (r) { return r.statusManifesto; }, txt: function (r) { return r.statusManifesto; }, cls: 'nw' },
-    { id: 'valorPago', nome: 'Pago no manifesto', dica: 'Valor Pago lançado nesta linha (o valor pago é por manifesto e costuma ficar numa linha só).', num: true, bruto: function (r) { return r.valorPago; }, txt: function (r) { return m(r.valorPago); } },
-    { id: 'responsavel', nome: 'Responsável', dica: 'Quem combinou ou lançou o frete, segundo a planilha.', bruto: function (r) { return r.responsavel; }, txt: function (r) { return r.responsavel; }, cls: 'nw' }
+    { id: 'referencia', nome: 'Tarifa padrão', dica: 'Tarifa em vigor para o tipo: tonelada R$ 110; entrega R$ 95 de base.', num: true, bruto: function (r) { return r.referencia; }, txt: function (r) { return m(r.referencia); } },
+    { id: 'excesso', nome: 'Acima da tarifa', dica: 'Em reais, quanto o valor do pedido passa do que a tarifa padrão renderia.', num: true, bruto: function (r) { return r.excesso; }, txt: function (r) { return r.excesso ? moeda(r.excesso) : ''; } },
+    { id: 'situacao', nome: 'Situação', dica: 'Se o custo do pedido segue a tarifa e, quando passa dela, se tem motivo. Passe o mouse na tag para ver a explicação.', bruto: function (r) { return r.rotulo; }, txt: function (r) { return r.rotulo; }, cls: 'nw' },
+    { id: 'diferenca', opc: true, nome: 'Custo − tarifa', dica: 'Quanto o custo por entrega/tonelada passa (+) ou fica abaixo (−) da tarifa padrão.', num: true, bruto: function (r) { return r.diferenca; }, txt: function (r) { return difTxt(r.diferenca); } },
+    { id: 'categoria', opc: true, nome: 'Tipo de motivo', dica: 'O texto do motivo agrupado em categorias (fora de rota, escada, motoboy…), para filtrar.', bruto: function (r) { return r.categoria; }, txt: function (r) { return r.categoria; }, cls: 'nw' },
+    { id: 'statusManifesto', opc: true, nome: 'Resultado do manifesto', dica: 'Resultado da conferência do manifesto inteiro (valor pago × tabela × Santri).', bruto: function (r) { return r.statusManifesto; }, txt: function (r) { return r.statusManifesto; }, cls: 'nw' }
   ];
+  // Colunas mostradas: padrão = todas menos as opcionais. A escolha fica guardada neste navegador.
+  var CHAVE_COLS = 'sr_pl_colunas_v1';
+  function padraoColunas() { var o = {}; COLS.forEach(function (c) { o[c.id] = !c.opc; }); return o; }
+  function carregarColunas() {
+    var o = padraoColunas();
+    try {
+      var salvo = JSON.parse(localStorage.getItem(CHAVE_COLS) || 'null');
+      if (salvo && typeof salvo === 'object') COLS.forEach(function (c) { if (typeof salvo[c.id] === 'boolean') o[c.id] = salvo[c.id]; });
+    } catch (e) { /* sem armazenamento: usa o padrão */ }
+    if (!COLS.some(function (c) { return o[c.id]; })) o = padraoColunas();
+    return o;
+  }
+  function guardarColunas() { try { localStorage.setItem(CHAVE_COLS, JSON.stringify(st.visiveis)); } catch (e) { /* ignora */ } }
+  function colunasVisiveis() { if (!st.visiveis) st.visiveis = carregarColunas(); return COLS.filter(function (c) { return st.visiveis[c.id]; }); }
+  function mudarColuna(id, mostrar) {
+    colunasVisiveis(); st.visiveis[id] = mostrar;
+    if (!COLS.some(function (c) { return st.visiveis[c.id]; })) st.visiveis[id] = true;   // sempre sobra uma coluna
+    guardarColunas();
+  }
   var PORID = {}; COLS.forEach(function (c) { PORID[c.id] = c; });
 
+  // Faixas que não se sobrepõem: cada pedido cai em exatamente uma (fora da regra = noturna, interestadual, sem custo, antes da tarifa).
+  function semMotivo(r) { return r.situacao === 'SEM_JUSTIFICATIVA' || (r.situacao === 'ACIMA_DO_TETO' && !r.temMotivo); }
+  function comMotivo(r) { return r.situacao === 'JUSTIFICADO' || (r.situacao === 'ACIMA_DO_TETO' && !!r.temMotivo); }
   var PRESETS = [
-    ['todos', 'Todos', function () { return true; }],
-    ['semjust', 'Acima da tarifa, sem motivo', function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'ACIMA_DO_TETO'; }],
-    ['acima', 'Acima da tarifa', function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'JUSTIFICADO' || r.situacao === 'ACIMA_DO_TETO'; }],
-    ['teto', 'Acima de R$ 150', function (r) { return r.situacao === 'ACIMA_DO_TETO'; }],
-    ['just', 'Acima da tarifa, com motivo', function (r) { return r.situacao === 'JUSTIFICADO'; }],
+    ['semjust', 'Acima da tarifa, sem motivo', semMotivo],
+    ['just', 'Acima da tarifa, com motivo', comMotivo],
+    ['abaixo', 'Abaixo da tarifa', function (r) { return r.situacao === 'ABAIXO_DA_BASE'; }],
     ['tabela', 'Na tabela', function (r) { return r.situacao === 'NA_TABELA'; }],
-    ['abaixo', 'Abaixo da tarifa', function (r) { return r.situacao === 'ABAIXO_DA_BASE'; }]
+    ['fora', 'Fora da regra', function (r) { return r.situacao === 'ESPECIAL' || r.situacao === 'SEM_TARIFA' || r.situacao === 'SEM_CUSTO'; }],
+    ['todos', 'Todos', function () { return true; }]
   ];
 
   // ── filtro e ordem ───────────────────────────────────────────────────────
@@ -128,7 +160,7 @@
   }
 
   // ── janela de filtro ─────────────────────────────────────────────────────
-  function fechar() { if (st.pop) { st.pop.el.remove(); var b = st.pop.botao; b.setAttribute('aria-expanded', 'false'); st.pop = null; } }
+  function fechar() { if (st.pop) { st.pop.el.remove(); var b = st.pop.botao; if (b) b.setAttribute('aria-expanded', 'false'); st.pop = null; } }
   function abrirFiltro(c, botao) {
     var igual = st.pop && st.pop.col === c.id; fechar(); if (igual) return;
     var q = SR.normalizar(st.busca), cont = {};
@@ -184,6 +216,7 @@
       h('label', { class: 'filtro-valor todos' }, [todos, h('span', { class: 'texto' }, 'Selecionar tudo'), h('span', { class: 'num' }, String(Object.keys(cont).reduce(function (s, k) { return s + cont[k]; }, 0)))]),
       caixa,
       h('div', { class: 'pl-acoes' }, [
+        h('button', { type: 'button', class: 'btn leve pequeno', title: 'Esconde esta coluna (volta em Colunas)', onclick: function () { mudarColuna(c.id, false); fechar(); desenhar(); } }, 'Ocultar coluna'),
         h('button', { type: 'button', class: 'btn leve pequeno', disabled: !st.filtros[c.id] && !st.faixas[c.id], onclick: function () { delete st.filtros[c.id]; delete st.faixas[c.id]; fechar(); desenhar(); } }, 'Limpar'),
         aplicar
       ])
@@ -197,6 +230,30 @@
     botao.setAttribute('aria-expanded', 'true');
     desenharValores(); busca.focus();
   }
+  function abrirColunas(botao) {
+    var igual = st.pop && st.pop.col === '__colunas'; fechar(); if (igual) return;
+    colunasVisiveis();
+    var lista = h('div', { class: 'pl-cols' }, COLS.map(function (c) {
+      var cx = h('input', { type: 'checkbox' }); cx.checked = !!st.visiveis[c.id];
+      cx.addEventListener('change', function () { mudarColuna(c.id, cx.checked); st.reabrirCols = true; desenhar(); });
+      return h('label', { class: 'filtro-valor' }, [cx, h('span', { class: 'texto', title: c.dica || '' }, c.nome)]);
+    }));
+    var corpo = [
+      h('h3', {}, 'Colunas da tabela'),
+      lista,
+      h('div', { class: 'pl-acoes' }, [
+        h('button', { type: 'button', class: 'btn leve pequeno', onclick: function () { st.visiveis = padraoColunas(); guardarColunas(); st.reabrirCols = true; desenhar(); } }, 'Padrão'),
+        h('button', { type: 'button', class: 'btn pequeno', onclick: function () { fechar(); } }, 'Fechar')
+      ])
+    ];
+    var el = h('div', { class: 'pl-pop cols', role: 'dialog', 'aria-label': 'Escolher colunas', onclick: function (ev) { ev.stopPropagation(); }, onkeydown: function (ev) { if (ev.key === 'Escape') { ev.stopPropagation(); fechar(); botao.focus(); } } }, corpo);
+    document.body.appendChild(el);
+    var r = botao.getBoundingClientRect(), largura = 360, alto = el.offsetHeight;
+    el.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - alto - 8)) + 'px';
+    el.style.left = Math.max(8, Math.min(r.right - largura, window.innerWidth - largura - 12)) + 'px';
+    st.pop = { el: el, col: '__colunas', botao: botao };
+    botao.setAttribute('aria-expanded', 'true');
+  }
   document.addEventListener('click', function () { if (st.pop) fechar(); });
   window.addEventListener('resize', fechar);
 
@@ -205,7 +262,7 @@
   function filtroAtivo(id) { return !!(st.filtros[id] || st.faixas[id]); }
 
   function cabecalho() {
-    return h('thead', {}, h('tr', {}, COLS.map(function (c) {
+    return h('thead', {}, h('tr', {}, colunasVisiveis().map(function (c) {
       var pos = -1; st.ordem.forEach(function (o, k) { if (o.col === c.id) pos = k; });
       var nome = h('button', { type: 'button', class: 'pl-nome', title: (c.dica ? c.dica + ' ' : '') + 'Clique para ordenar; Shift + clique soma outro critério.', onclick: function (ev) { ev.stopPropagation(); ordenar(c.id, ev.shiftKey); } }, [
         c.nome,
@@ -223,7 +280,8 @@
     if (c.id === 'situacao') return h('td', { class: 'nw', title: r.texto }, SR.selo(r.nivel, r.rotulo));
     if (c.id === 'statusManifesto') return h('td', { class: 'nw' }, r.statusManifesto ? SR.selo(r.nivelManifesto || 'neutro', r.statusManifesto) : '—');
     var t = c.txt(r), cls = (c.num ? 'dir ' : '') + (c.cls || '');
-    if (c.id === 'diferenca' && r.diferenca) cls += r.diferenca > 0 ? ' pos' : ' neg';
+    if ((c.id === 'diferenca' && r.diferenca > 0) || (c.id === 'excesso' && r.excesso > 0)) cls += ' pos';
+    else if (c.id === 'diferenca' && r.diferenca < 0) cls += ' neg';
     return h('td', { class: cls.trim() }, t || '—');
   }
 
@@ -233,33 +291,45 @@
     var alvo = limpar($('plConteudo')); fechar();
     if (!st.linhas.length) { alvo.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nenhum pedido neste período'), h('p', {}, 'A planilha de frete não tem pedidos nessas datas, ou ainda não foi sincronizada.')])); return; }
     var lista = filtradas(), n = lista.length;
-    var semJust = lista.filter(function (r) { return r.situacao === 'SEM_JUSTIFICATIVA' || r.situacao === 'ACIMA_DO_TETO'; });
     var ativos = Object.keys(st.filtros).concat(Object.keys(st.faixas)).filter(function (x, i, a) { return a.indexOf(x) === i; });
 
-    var chips = h('div', { class: 'fr-chips', role: 'group', 'aria-label': 'Atalhos de justificativa' }, PRESETS.map(function (p) {
-      var qtd = st.linhas.filter(p[2]).length;
+    var todas = st.linhas, semJustTodas = todas.filter(PRESETS[0][2]), excessoTodas = somar(todas, function (r) { return r.excesso; });
+    var excSem = somar(semJustTodas, function (r) { return r.excesso; });
+    var excCom = somar(todas.filter(comMotivo), function (r) { return r.excesso; });
+    var frase = semJustTodas.length
+      ? h('p', { class: 'pl-frase alerta' }, [h('b', {}, SR.inteiro(semJustTodas.length) + (semJustTodas.length === 1 ? ' pedido custou ' : ' pedidos custaram ') + moeda(excSem) + ' acima da tabela, sem justificativa'), ' (de ' + SR.inteiro(todas.length) + ' pedidos no período). Esses pedidos precisam de uma justificativa.'])
+      : h('p', { class: 'pl-frase' }, [h('b', {}, 'Nenhum pedido acima da tabela sem justificativa'), ' nos ' + SR.inteiro(todas.length) + ' pedidos do período.']);
+    var indic = h('div', { class: 'indicadores' }, [
+      h('div', { class: 'indicador' }, [h('span', {}, 'Pedidos no período'), h('strong', {}, SR.inteiro(todas.length))]),
+      h('div', { class: 'indicador' }, [h('span', {}, 'Frete pela tabela'), h('strong', {}, moeda(somar(todas, function (r) { return r.valor; })))]),
+      h('div', { class: 'indicador' + (excessoTodas ? ' aviso' : '') }, [h('span', {}, 'Acima da tarifa'), h('strong', {}, moeda(excessoTodas)), h('small', {}, SR.inteiro(todas.filter(function (r) { return r.excesso > 0; }).length) + ' pedidos, ' + moeda(excCom) + ' com motivo')]),
+      h('div', { class: 'indicador' + (semJustTodas.length ? ' erro' : '') }, [h('span', {}, 'Sem justificativa'), h('strong', {}, moeda(excSem)), h('small', {}, SR.inteiro(semJustTodas.length) + ' pedidos')])
+    ]);
+    var chips = h('div', { class: 'fr-chips', role: 'group', 'aria-label': 'Mostrar pedidos' }, PRESETS.map(function (p) {
+      var qtd = todas.filter(p[2]).length;
       if (!qtd && p[0] !== 'todos' && p[0] !== st.preset) return null;
-      return h('button', { type: 'button', class: 'fr-chip', 'aria-pressed': String(st.preset === p[0]), onclick: function () { st.preset = p[0]; desenhar(); } }, [p[1], h('small', {}, qtd)]);
+      return h('button', { type: 'button', class: 'fr-chip', 'aria-pressed': String(st.preset === p[0]), onclick: function () { st.preset = p[0]; st.escolheu = true; desenhar(); } }, [p[1], h('small', {}, qtd)]);
     }));
+    var nOcultas = COLS.length - colunasVisiveis().length;
+    var btnCols = h('button', { type: 'button', class: 'btn leve pequeno', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: function (ev) { ev.stopPropagation(); abrirColunas(btnCols); } }, nOcultas ? 'Colunas (' + nOcultas + ' ocultas)' : 'Colunas');
     var resumo = h('div', { class: 'pl-resumo' }, [
-      h('div', { class: 'pl-num' }, [
-        h('span', {}, [h('b', {}, SR.inteiro(n)), ' de ' + SR.inteiro(st.linhas.length) + ' pedidos']),
-        h('span', {}, ['Tabela ', h('b', {}, moeda(somar(lista, function (r) { return r.valor; })))]),
-        h('span', {}, ['Acima da tarifa ', h('b', {}, moeda(somar(lista, function (r) { return r.excesso; })))]),
-        h('span', {}, ['Sem justificativa ', h('b', {}, SR.inteiro(semJust.length) + ' · ' + moeda(somar(semJust, function (r) { return r.excesso; })))])
-      ]),
+      h('div', { class: 'pl-num' }, [h('span', {}, ['Mostrando ', h('b', {}, SR.inteiro(n)), ' de ' + SR.inteiro(todas.length) + ' pedidos'])]),
       h('div', { style: 'display:flex; gap: var(--e-2); flex-wrap: wrap' }, [
         ativos.length ? h('button', { type: 'button', class: 'btn leve pequeno', onclick: function () { st.filtros = {}; st.faixas = {}; desenhar(); } }, 'Limpar filtros (' + ativos.length + ')') : null,
+        btnCols,
         h('button', { type: 'button', class: 'btn leve pequeno', onclick: function () { st.ordem = [{ col: 'data', dir: 1 }]; desenhar(); } }, 'Ordem padrão'),
         h('button', { type: 'button', class: 'btn pequeno', onclick: baixar }, 'Baixar CSV')
       ])
     ]);
-    alvo.appendChild(chips); alvo.appendChild(resumo);
+    alvo.appendChild(frase);
+    alvo.appendChild(h('p', { class: 'fr-alerta', style: 'margin: 0 0 var(--e-3)' }, 'Aqui a conta é feita pedido a pedido (custo cobrado × tarifa). Na visão "Por manifesto" a conta usa o valor realmente pago ao terceiro, por isso os totais das duas visões podem ser diferentes.'));
+    alvo.appendChild(indic); alvo.appendChild(chips); alvo.appendChild(resumo);
+    if (st.reabrirCols) { st.reabrirCols = false; abrirColunas(btnCols); }
     if (!n) { alvo.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nada com esses filtros'), h('p', {}, 'Limpe algum filtro ou troque o atalho.')])); return; }
 
     var corpo = h('tbody', {}, lista.slice(0, st.limite).map(function (r) {
       return h('tr', { tabindex: '0', title: r.texto, onclick: function () { if (window.SRFrete) SRFrete.dossie(r.manifesto); },
-        onkeydown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); if (window.SRFrete) SRFrete.dossie(r.manifesto); } } }, COLS.map(function (c) { return celula(c, r); }));
+        onkeydown: function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); if (window.SRFrete) SRFrete.dossie(r.manifesto); } } }, colunasVisiveis().map(function (c) { return celula(c, r); }));
     }));
     alvo.appendChild(h('div', { class: 'pl-caixa' }, h('table', { class: 'pl-tab' }, [cabecalho(), corpo])));
     if (n > st.limite) alvo.appendChild(h('p', { class: 'hist-meta', style: 'margin-top: var(--e-3)' }, ['Mostrando ' + st.limite + ' de ' + SR.inteiro(n) + '. ',
@@ -290,9 +360,11 @@
   function esquecer() { memoria = {}; }
   function mostrar(d) {
     st.linhas = d.linhas; st.tarifa = d.tarifa;
+    if (!st.escolheu) st.preset = d.linhas.some(PRESETS[0][2]) ? 'semjust' : 'todos';
     var aviso = limpar($('plAviso'));
     if (d.tarifa && d.linhas.some(function (r) { return r.situacao === 'SEM_TARIFA'; })) aviso.appendChild(SR.msg('aviso', 'Parte do período é anterior à tarifa atual (' + SR.dataBr(d.tarifas[0].desde) + '). Esses pedidos aparecem como "Anterior à tarifa atual" e não são julgados.'));
     if (!d.tarifa) aviso.appendChild(SR.msg('aviso', 'Todo o período é anterior à tarifa atual (' + SR.dataBr(d.tarifas[0].desde) + '): não há regra para conferir os valores. As tarifas antigas podem ser cadastradas em CONFIG.FRETE.TARIFAS.'));
+    if (d.semData) aviso.appendChild(SR.msg('aviso', SR.plural(d.semData, 'pedido', 'pedidos') + ' de manifestos deste período ' + (d.semData === 1 ? 'está' : 'estão') + ' sem data válida na planilha de frete e não aparece' + (d.semData === 1 ? '' : 'm') + ' aqui. Corrija a coluna DATA na planilha de frete.'));
     desenhar();
   }
   function carregar(de, ate) {

@@ -110,7 +110,7 @@
   });
 
   // ── navegação ────────────────────────────────────────────────────────────
-  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', dossie: 'viewDossie' };
+  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', dossie: 'viewDossie', terceiro: 'viewTerceiro' };
   var viewAtual = 'home';
   var temHistorico = !!(window.google && google.script && google.script.history);
   var aoEntrar = {};
@@ -170,6 +170,7 @@
       limpar($('homeAviso')).appendChild(msg('erro', 'Não foi possível abrir: ' + erroServidor(e)));
     });
   }
-  window.addEventListener('load', iniciar);
+  // Os scripts ficam no fim do <body>: o DOM já existe, então não espera imagens e fontes (evento "load").
+  iniciar();
 })();
 </script>

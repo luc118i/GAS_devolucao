@@ -98,10 +98,10 @@
       s.linhas.forEach(function (g) { ativos[g.chave] = true; if (g.qtd) com[g.chave] = true; });
     });
     var box = limpar($('homeIndicadores'));
-    box.appendChild(indicador(st.modo === 'semana' ? 'Total da semana' : 'Total do mês', SR.moeda(total), SR.cfg.campoValor + ', sem os cancelados', 'destaque'));
+    box.appendChild(indicador(st.modo === 'semana' ? 'Total da semana' : 'Total do mês', SR.moeda(total), 'valor a pagar aos terceiros (Adicional manual do Santri), sem os cancelados', 'destaque'));
     box.appendChild(indicador('Manifestos', SR.inteiro(qtd), st.modo === 'mes' ? SR.plural(semanas.length, 'semana', 'semanas') : ''));
     box.appendChild(indicador('Terceiros com manifesto', SR.inteiro(Object.keys(com).length), 'de ' + Object.keys(ativos).length + ' na lista'));
-    box.appendChild(indicador('Em aberto', SR.inteiro(abertos), abertos ? 'ainda não baixados: o valor pode mudar' : 'tudo baixado', abertos ? 'aviso' : 'ok'));
+    box.appendChild(indicador('Em aberto', SR.inteiro(abertos), abertos ? 'ainda não finalizados (baixa) no Santri: o valor pode mudar' : 'todos finalizados', abertos ? 'aviso' : 'ok'));
   }
 
   function render() {
@@ -130,10 +130,17 @@
     if (st.modo === 'semana') renderSemana(d.semanas[0]); else renderMes(d.semanas);
   }
 
+  // Motoristas da casa (sem frete, vindos de importações) não entram na lista; o aviso mostra quantos ficaram de fora.
+  function casaTxt(semanas) {
+    var n = 0, q = 0;
+    semanas.forEach(function (x) { n += x.casaGrupos || 0; q += x.casaQtd || 0; });
+    return n ? ' · ' + SR.plural(q, 'manifesto', 'manifestos') + ' de motoristas da casa (sem frete) fora da lista' : '';
+  }
+
   function renderSemana(s) {
     var linhas = s.linhas.filter(casaBusca);
     limpar($('homeResumo')).appendChild(h('span', {}, [
-      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), st.busca ? ' na busca' : '', ' · base lida em ' + st.dados.lidoEm
+      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), st.busca ? ' na busca' : '', casaTxt([s]), ' · base lida em ' + st.dados.lidoEm
     ]));
     var lista = limpar($('homeLista'));
     if (!linhas.length) {
@@ -151,7 +158,7 @@
       // No computador valem as colunas do cabeçalho (.lin-cel); no celular, o valor ao lado do nome e a linha de resumo.
       lista.appendChild(h('button', {
         type: 'button', class: 'lin' + (g.qtd ? '' : ' sem-manifesto'), 'aria-disabled': g.qtd ? null : 'true',
-        onclick: g.qtd ? function () { abrirDetalhe(g, s); } : null
+        onclick: g.qtd ? function () { abrirTerceiro(g, s); } : null
       }, [
         h('span', { class: 'lin-nome' }, [h('b', {}, g.apelido), sub ? h('span', {}, sub) : null]),
         h('span', { class: 'lin-valor num so-celular' }, valor),
@@ -180,7 +187,7 @@
     var linhas = ordem.map(function (k) { return grupos[k]; }).filter(function (x) { return casaBusca(x.g); })
       .sort(function (a, b) { return a.g.ordem - b.g.ordem || a.g.apelido.localeCompare(b.g.apelido); });
     limpar($('homeResumo')).appendChild(h('span', {}, [
-      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), ' · ' + SR.plural(semanas.length, 'semana começa', 'semanas começam') + ' em ' + nomeMes(st.mes) + ' · base lida em ' + st.dados.lidoEm
+      h('strong', {}, SR.plural(linhas.length, 'terceiro', 'terceiros')), ' · ' + SR.plural(semanas.length, 'semana começa', 'semanas começam') + ' em ' + nomeMes(st.mes) + casaTxt(semanas) + ' · base lida em ' + st.dados.lidoEm
     ]));
     var lista = limpar($('homeLista'));
     if (!linhas.length) {
@@ -198,7 +205,7 @@
         totais[i] += g.valor;
         return h('td', { class: 'dir' }, h('button', {
           type: 'button', class: 'cel' + (g.abertos ? ' aberto' : ''), title: SR.plural(g.qtd, 'manifesto', 'manifestos') + (g.abertos ? ' · ' + g.abertos + ' em aberto' : ''),
-          onclick: function () { abrirDetalhe(g, s); }
+          onclick: function () { abrirTerceiro(g, s); }
         }, SR.moeda(g.valor)));
       })).concat([h('td', { class: 'dir', style: 'font-weight:700' }, x.qtd ? SR.moeda(x.total) : '—')]));
     });
@@ -212,38 +219,12 @@
     lista.appendChild(h('div', { class: 'tabela-larga' }, tabela));
   }
 
-  // ── detalhe: manifestos do terceiro na semana ───────────────────────────
-  function tomStatus(status) {
-    var n = SR.normalizar(status);
-    return n === 'BAIXADO' ? 'ok' : n === 'CANCELADO' ? 'neutro' : 'aviso';
-  }
-
-  function abrirDetalhe(g, s) {
-    var dado = function (rotulo, valor, largo) { return h('div', { class: largo ? 'largo' : '' }, [h('dt', {}, rotulo), h('dd', {}, valor || '—')]); };
-    var manifestos = g.manifestos.map(function (m) {
-      var origem = 'Importado em ' + (m.importadoEm || '?') + ' · ' + (m.arquivo || 'arquivo não informado') + ', linha ' + (m.linhaArquivo || '?') + ' · ' + (m.importacao || '');
-      if (m.atualizadoEm) origem += ' · atualizado em ' + m.atualizadoEm + ' (' + m.ultimaImportacao + ')';
-      return h('div', { class: 'man' }, [
-        h('div', { class: 'man-topo' }, [h('span', { class: 'man-numero' }, 'Manifesto ' + m.manifesto), SR.selo(tomStatus(m.status), m.status || 'Sem status'), h('span', { class: 'man-valor' }, SR.moeda(m.valor))]),
-        h('div', { class: 'man-linha' }, [
-          h('span', {}, 'Cadastro ' + (m.cadastro || '—')), m.baixa ? h('span', {}, 'Baixa ' + m.baixa) : null, h('span', {}, m.veiculo || 'sem placa'),
-          m.entregas != null ? h('span', {}, SR.plural(m.entregas, 'entrega', 'entregas') + (m.enderecos != null ? ' em ' + SR.plural(m.enderecos, 'endereço', 'endereços') : '')) : null,
-          h('span', {}, m.motorista || 'sem motorista'), h('span', {}, m.empresa || '')
-        ]),
-        h('div', { class: 'man-origem' }, origem)
-      ]);
-    });
-    SR.abrirPainel(g.apelido, 'Semana de ' + SR.faixa(s.inicio, s.fim), [
-      h('div', { class: 'painel-total' }, [h('span', {}, SR.cfg.campoValor + ' · ' + SR.plural(g.qtd, 'manifesto', 'manifestos')), h('strong', {}, SR.moeda(g.valor))]),
-      g.abertos ? SR.msg('aviso', SR.plural(g.abertos, 'manifesto ainda não foi baixado', 'manifestos ainda não foram baixados') + '. O total pode mudar: importe o relatório de novo depois da baixa.') : null,
-      g.semValor && !g.abertos ? SR.msg('aviso', SR.plural(g.semValor, 'manifesto baixado está', 'manifestos baixados estão') + ' sem ' + SR.cfg.campoValor + '.') : null,
-      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Terceiro'), h('dl', { class: 'dados' }, [
-        dado('Placa(s) na semana', g.placas.join(' / ')), dado('Tipo de veículo', g.tipo),
-        dado('Motorista no Santri', g.motoristas.join(' · '), true),
-        dado('Cadastro', g.cadastrado ? 'Na aba APP_TERCEIROS' : 'Fora do cadastro de terceiros', true)
-      ])]),
-      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Manifestos e origem')].concat(manifestos))
-    ]);
+  // ── detalhe: abre a página de auditoria do terceiro na semana ────────────
+  /** `s` = semana do clique. A fila (anterior/próximo na página) são os terceiros com manifesto na mesma semana, na ordem da lista. */
+  function abrirTerceiro(g, s) {
+    var fila = s.linhas.filter(function (x) { return x.qtd > 0 && casaBusca(x); }).map(function (x) { return { chave: x.chave, inicio: s.inicio, nome: x.apelido }; });
+    if (!fila.some(function (x) { return x.chave === g.chave; })) fila.push({ chave: g.chave, inicio: s.inicio, nome: g.apelido });
+    SRTerceiro.abrir(g.chave, s.inicio, fila, g.apelido);
   }
 
   // ── navegação entre períodos ─────────────────────────────────────────────

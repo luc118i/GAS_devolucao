@@ -86,7 +86,7 @@
 
   // Memória da tela: reabrir um período ou um manifesto já visto não chama o servidor. Esquecida quando a base muda.
   var memo = { periodo: {}, dossie: {}, historico: {} };
-  function esquecer() { memo = { periodo: {}, dossie: {}, historico: {} }; if (window.SRFretePlanilha) SRFretePlanilha.esquecer(); }
+  function esquecer() { memo = { periodo: {}, dossie: {}, historico: {} }; if (window.SRFretePlanilha) SRFretePlanilha.esquecer(); if (window.SRTerceiro) SRTerceiro.esquecer(); }
   function guardado(grupo, chave, buscar) {
     if (!memo[grupo][chave]) {
       memo[grupo][chave] = buscar().catch(function (e) { delete memo[grupo][chave]; throw e; });
@@ -142,9 +142,10 @@
 
   function renderSync(d) {
     var el = limpar($('frSync'));
-    var ult = d.ultimaLeitura ? 'lida pela última vez em ' + d.ultimaLeitura : 'ainda não lida';
-    var mud = d.ultimaMudanca ? ' · última mudança em ' + d.ultimaMudanca.quando + ' (' + d.ultimaMudanca.novos + ' pedidos novos, ' + d.ultimaMudanca.alteradas + ' alterados, ' + d.ultimaMudanca.removidas + ' removidos)' : '';
-    el.appendChild(h('span', { title: 'O app copia a planilha de frete de hora em hora (e quando você clica em Sincronizar) e guarda o histórico de tudo que mudou.' }, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos' + (d.base.removidos ? ' (+' + d.base.removidos + ' que saíram da planilha)' : '') + mud + (d.doCache ? ' · resposta em cache' : d.ms ? ' · calculado em ' + (d.ms / 1000).toFixed(1) + ' s' : '') + ' ']));
+    var ult = d.ultimaLeitura ? 'atualizada em ' + d.ultimaLeitura.replace(/:\d\d$/, '') : 'ainda não lida';
+    var detalhe = 'O app copia a planilha de frete de hora em hora (e quando você clica em Sincronizar agora) e guarda o histórico de tudo que mudou.' +
+      (d.ultimaMudanca ? ' Última mudança em ' + d.ultimaMudanca.quando + ': ' + d.ultimaMudanca.novos + ' pedidos novos, ' + d.ultimaMudanca.alteradas + ' alterados, ' + d.ultimaMudanca.removidas + ' removidos.' : '');
+    el.appendChild(h('span', { title: detalhe }, [h('b', {}, 'Planilha de frete'), ' ' + ult + ' · ' + SR.inteiro(d.base.pedidos) + ' pedidos lidos']));
     var acoes = h('span', { style: 'display:flex; gap: var(--e-2); flex-wrap: wrap' });
     if (d.origem) acoes.appendChild(h('a', { class: 'btn leve pequeno', href: d.origem.url, target: '_blank', rel: 'noopener' }, 'Abrir planilha de frete'));
     acoes.appendChild(h('button', { type: 'button', class: 'btn pequeno', id: 'btnSyncFrete', disabled: d.configurado ? null : true, onclick: function () { sincronizar(false); } }, 'Sincronizar agora'));
@@ -169,28 +170,50 @@
   }
 
   function renderResumo(d) {
-    var r = d.resumo, el = limpar($('frIndicadores'));
-    var noSantri = d.itens.filter(function (i) { return i.noSantri; }).length;
-    var partes = [r.ok + ' sem pendência', r.avisos + ' para revisar', r.erros + ' com problema'];
+    var r = d.resumo, el = limpar($('frIndicadores')), man = limpar($('frManchete'));
+    if (!r.manifestos) return;
     var naoConf = d.itens.filter(function (i) { return i.nivel === 'neutro'; }).length;
+    var partes = [r.ok + ' sem pendência', r.avisos + ' para revisar', r.erros + ' com problema'];
     if (naoConf) partes.push(naoConf + ' não conferidos');
-    el.appendChild(indicador('Manifestos no período', SR.inteiro(r.manifestos), partes.join(' · '), r.erros ? 'erro' : r.avisos ? 'aviso' : 'ok',
-      'Todos os manifestos com data de cadastro neste período, mais os que só aparecem na planilha de frete.'));
-    el.appendChild(indicador('Pago aos terceiros', moeda(r.valorPago), 'Pela tabela: ' + moeda(r.tabela), '',
-      'Soma da coluna Valor Pago da planilha de frete. "Pela tabela" é a soma da coluna VALOR (tarifa vezes pedidos).'));
-    el.appendChild(indicador('Pago acima da tabela', moeda(r.acrescimo), 'Com justificativa completa ' + moeda(r.acrescimoJustificado) + ' · só com motivo escrito ' + moeda(r.acrescimoComMotivo), r.acrescimo ? 'aviso' : 'ok',
-      'Quanto foi pago além da soma da tabela, desconsiderando o arredondamento de até ' + moeda(SR.cfg ? SR.cfg.toleranciaFrete : 10) + ' por manifesto.'));
-    el.appendChild(indicador('Acréscimo sem motivo', moeda(r.acrescimoSemMotivo), r.acrescimoSemMotivo ? 'Precisa de justificativa' : 'Nenhum', r.acrescimoSemMotivo ? 'erro' : 'ok',
+
+    // Manchete: o que a diretoria precisa saber em três frases.
+    var frases = [];
+    if (r.valorPago) frases.push(['Foram pagos ', h('b', {}, moeda(r.valorPago)), ' aos terceiros neste período; pela tabela de preços seriam ', h('b', {}, moeda(r.tabela)), '.']);
+    if (r.acrescimo > 0) {
+      frases.push(['Valor pago acima da tabela: ', h('b', {}, moeda(r.acrescimo)),
+        r.acrescimoSemMotivo > 0 ? ', dos quais ' : '', r.acrescimoSemMotivo > 0 ? h('b', { class: 'erro' }, moeda(r.acrescimoSemMotivo) + ' sem nenhuma justificativa') : '', '.']);
+    } else if (r.valorPago) frases.push(['Nada foi pago acima da tabela, além do arredondamento.']);
+    frases.push([r.erros ? h('b', { class: 'erro' }, r.erros + (r.erros === 1 ? ' manifesto com problema' : ' manifestos com problema')) : h('b', {}, 'Nenhum manifesto com problema'),
+      r.avisos ? ' e ' + r.avisos + (r.avisos === 1 ? ' para revisar' : ' para revisar') : '', ' (de ' + SR.inteiro(r.manifestos) + ' analisados).']);
+    if (naoConf) frases.push([h('b', {}, SR.plural(naoConf, 'manifesto não pôde', 'manifestos não puderam') + ' ser conferido' + (naoConf === 1 ? '' : 's') + ' com o Santri'), ': o relatório do Santri dessas datas ainda não foi importado.']);
+    man.appendChild(h('div', { class: 'fr-manchete ' + (r.erros ? 'erro' : r.avisos ? 'aviso' : 'ok') },
+      [h('h2', {}, 'Resumo do período')].concat(frases.map(function (f) { return h('p', {}, f); }))));
+
+    el.appendChild(indicador('Manifestos analisados', SR.inteiro(r.manifestos), partes.join(' · '), '',
+      'Todos os manifestos com data de cadastro neste período, mais os que só aparecem na planilha de frete. Cada um é conferido contra a tabela de preços e contra o Santri.'));
+    el.appendChild(indicador('Pago aos terceiros', moeda(r.valorPago), 'Pela tabela de preços: ' + moeda(r.tabela), '',
+      'Soma da coluna "Valor pago" da planilha de frete. "Pela tabela de preços" é quanto seria, aplicando a tarifa a cada pedido.'));
+    var quebra = [];
+    if (r.acrescimoJustificado) quebra.push('justificado ' + moeda(r.acrescimoJustificado));
+    if (r.acrescimoComMotivo) quebra.push('só com motivo escrito ' + moeda(r.acrescimoComMotivo));
+    if (r.acrescimoSemMotivo) quebra.push('sem justificativa ' + moeda(r.acrescimoSemMotivo));
+    if (r.acrescimoOutros) quebra.push('duplicidade ou valor diferente do Santri ' + moeda(r.acrescimoOutros));
+    el.appendChild(indicador('Pago acima da tabela', moeda(r.acrescimo), quebra.length ? quebra.join(' · ') : 'nenhum', r.acrescimo ? 'aviso' : 'ok',
+      'Quanto foi pago além da soma da tabela, descontando o arredondamento de até ' + moeda(SR.cfg ? SR.cfg.toleranciaFrete : 10) + ' por manifesto. Abaixo, de onde vem cada parte.'));
+    el.appendChild(indicador('Sem justificativa', moeda(r.acrescimoSemMotivo), r.acrescimoSemMotivo ? 'precisa de explicação do responsável' : 'nenhum', r.acrescimoSemMotivo ? 'erro' : 'ok',
       'Parte do valor pago acima da tabela em manifestos onde nenhum motivo foi escrito na planilha de frete.'));
-    el.appendChild(indicador('Adicional manual no Santri', noSantri ? moeda(r.valorSantri) : '—',
-      noSantri ? (Math.abs(r.valorSantri - r.valorPago) > 0.5 ? 'Diferença para o pago: ' + moeda(r.valorPago - r.valorSantri) : 'Bate com o pago') : 'Nenhum manifesto do Santri neste período: importe o relatório', noSantri ? '' : 'aviso',
-      'Soma do Adicional manual dos manifestos do Santri importados para este período. É o valor que o Santri registra a pagar.'));
+    var diff = r.comparados ? arred2(r.pagoComparavel - r.santriComparavel) : 0;
+    el.appendChild(indicador('Valor a pagar segundo o Santri', r.comparados || r.valorSantri ? moeda(r.valorSantri) : '—',
+      r.comparados ? (Math.abs(diff) > 0.5 ? 'nos ' + r.comparados + ' manifestos que têm os dois valores, foram pagos ' + moeda(Math.abs(diff)) + (diff > 0 ? ' a mais' : ' a menos') + ' que o Santri registra' : 'bate com o pago nos ' + r.comparados + ' manifestos comparados') : (r.valorSantri ? 'sem pagamento para comparar' : 'nenhum manifesto do Santri neste período: importe o relatório'),
+      r.comparados && Math.abs(diff) > 0.5 ? 'aviso' : (r.valorSantri ? '' : 'aviso'),
+      'Soma do "Adicional manual" dos manifestos do Santri neste período: o valor que o Santri registra para pagar ao terceiro. A diferença só considera manifestos que existem nos dois lados.'));
     if (r.soNaPlanilha || r.foraDaBase) {
       el.appendChild(indicador('Frete sem manifesto no Santri', SR.inteiro(r.soNaPlanilha + r.foraDaBase),
         r.soNaPlanilha + ' não existem no relatório importado' + (r.foraDaBase ? ' · ' + r.foraDaBase + ' em datas sem relatório (não conferidos)' : ''), r.soNaPlanilha ? 'aviso' : '',
         'Manifestos que têm frete lançado na planilha, mas não aparecem nos relatórios do Santri importados. Se o relatório da data nem foi importado, não dá para conferir.'));
     }
   }
+  function arred2(n) { return Math.round(n * 100) / 100; }
 
   function renderLegenda() {
     var el = limpar($('frLegenda')), d = SR.cfg && SR.cfg.rotulosFrete;
@@ -262,7 +285,7 @@
         h('div', { class: 'hist-topo' }, [h('b', {}, 'Manifesto ' + i.manifesto + ' · ' + i.terceiro), h('span', {}, (i.cadastro ? String(i.cadastro).slice(0, 10).split('-').reverse().join('/') : '') + (i.veiculo ? ' · ' + i.veiculo : ''))]),
         h('div', { class: 'hist-num' }, [seloCodigo(i.status, i.nivel), i.acrescimo > 0 ? selo('aviso', '+' + moeda(i.acrescimo) + ' acima da tabela', 'Valor pago acima da soma da tabela.') : null]),
         h('div', { class: 'fr-valores' }, [
-          h('span', { title: 'Adicional manual registrado no Santri' }, ['Valor no Santri ', h('b', {}, i.noSantri ? (i.valorSantri === null ? '—' : moeda(i.valorSantri)) : 'não importado')]),
+          h('span', { title: 'Adicional manual registrado no Santri' }, ['No Santri ', h('b', {}, i.noSantri ? (i.valorSantri === null ? '—' : moeda(i.valorSantri)) : 'não importado')]),
           h('span', { title: 'Valor Pago na planilha de frete' }, ['Pago ', h('b', {}, i.valorPago === null ? '—' : moeda(i.valorPago))]),
           h('span', { title: 'Soma da coluna VALOR da planilha de frete' }, ['Pela tabela ', h('b', {}, i.qtdPedidos ? moeda(i.tabela) : '—')]),
           h('span', {}, i.qtdPedidos + (i.qtdPedidos === 1 ? ' pedido' : ' pedidos'))
@@ -278,6 +301,7 @@
     var ped = st.visao === 'pedidos';
     $('frVisaoManifestos').classList.toggle('oculto', ped);
     $('frVisaoPedidos').classList.toggle('oculto', !ped);
+    $('viewFrete').classList.toggle('larga', ped);
     $('frSync').classList.toggle('oculto', ped);
     $('frCampoBusca').classList.toggle('oculto', !ped);
     $('frBusca').parentNode.classList.toggle('oculto', ped);
@@ -519,6 +543,6 @@
   });
   SR.aoEntrar.dossie = function () { if (!st.atual) SR.irPara('frete', true); };
   SR.aoEntrar.frete = function () { if (!st.inicio && SR.cfg) iniciar(SR.cfg); if (st.inicio) carregar(); };
-  window.SRFrete = { iniciar: iniciar, recarregar: carregar, dossie: dossie };
+  window.SRFrete = { iniciar: iniciar, recarregar: carregar, dossie: dossie, esquecer: esquecer };
 })();
 </script>

@@ -150,7 +150,7 @@ function analisarImportacao(relatorio, existentes, terceiros) {
   var vistos = {}, linhas = [], validos = [];
   var gravar = { novos: [], alterados: [], terceirosNovos: [], terceirosAtualizar: [] };
   var aprendidos = {};
-  var resumo = { lidas: relatorio.manifestos.length, novos: 0, atualizam: 0, iguais: 0, erros: 0, comAviso: 0, valorArquivo: 0, valorNovos: 0 };
+  var resumo = { lidas: relatorio.manifestos.length, novos: 0, atualizam: 0, iguais: 0, ignorados: 0, erros: 0, comAviso: 0, valorArquivo: 0, valorNovos: 0 };
   var somaColuna = 0;
 
   relatorio.manifestos.forEach(function (item) {
@@ -174,6 +174,18 @@ function analisarImportacao(relatorio, existentes, terceiros) {
       }
 
       var v = vincularTerceiro(m, idx);
+      // Motorista da casa: a placa não está no cadastro de terceiros (mesmo que o motorista conste lá, por dirigir também para um terceiro) e o manifesto não tem Adicional manual (frete zerado).
+      // Não é gravado e não cria terceiro. Se já estava na base (importado antes), segue o fluxo normal.
+      if (v.por !== 'placa' && m[CONFIG.CAMPO_VALOR] === null && !antigo) {
+        resumo.ignorados++;
+        linhas.push({
+          linha: m.linhaArquivo, situacao: 'IGNORADO', chave: m.chave, manifesto: m.manifesto, empresa: m.empresa,
+          cadastro: m.cadastro, status: m.status, motorista: m.nomeMotorista || m.motorista, codMotorista: m.codMotorista,
+          veiculo: m.veiculo, valor: null, semana: m.semana, terceiro: '',
+          erros: [], avisos: ['Fora do cadastro de terceiros e sem ' + tituloCampo(CONFIG.CAMPO_VALOR) + ': tratado como motorista da casa e não gravado'], mudancas: []
+        });
+        return;
+      }
       if (v.aviso) avisos.push(v.aviso);
       if (!v.terceiro) {
         var novoT = {
@@ -254,6 +266,8 @@ function conferirArquivo_(relatorio, linhas, somaColuna) {
   } else if (relatorio.manifestos.length) {
     c.push({ tipo: 'aviso', texto: 'Não achei o "Total geral" no fim do arquivo, então não deu para conferir se ele está completo.' });
   }
+  var casa = linhas.filter(function (l) { return l.situacao === 'IGNORADO'; }).length;
+  if (casa) c.push({ tipo: 'info', texto: casa + (casa === 1 ? ' manifesto de motorista da casa' : ' manifestos de motoristas da casa') + ' (fora do cadastro de terceiros e sem ' + nomeValor + ') ' + (casa === 1 ? 'não será gravado' : 'não serão gravados') + '. Se algum for de terceiro, cadastre a placa em APP_TERCEIROS e importe de novo.' });
   if (relatorio.ignoradas.length) {
     c.push({
       tipo: 'aviso',
@@ -304,6 +318,7 @@ function resumirSemanas(manifestos, terceiros, de, ate, comAusentes) {
       g = grupos[chave] = {
         chave: chave, apelido: t ? t.apelido : (m.nomeMotorista || m.veiculo || 'Sem identificação'), cadastrado: !!t && !t.novo,
         tipo: t ? t.tipo : '', ativo: t ? t.ativo !== false : true, ordem: t ? t._ordem : 100000,
+        origem: t ? String(t.origem || '') : '', semTerceiro: !t,
         placas: [], motoristas: [], qtd: 0, valor: 0, abertos: 0, cancelados: 0, semValor: 0, manifestos: []
       };
     }
@@ -337,6 +352,14 @@ function resumirSemanas(manifestos, terceiros, de, ate, comAusentes) {
         };
       });
     }
+    // Motorista da casa que entrou no cadastro por importações antigas: veio do relatório (não da aba mensal) e nunca teve frete.
+    var casaGrupos = 0, casaQtd = 0;
+    if (comAusentes) {
+      Object.keys(grupos).forEach(function (k) {
+        var g = grupos[k], validos = g.qtd - g.cancelados;
+        if (validos > 0 && g.semValor === validos && g.valor === 0 && (g.semTerceiro || /^Importa/i.test(g.origem))) { casaGrupos++; casaQtd += g.qtd; delete grupos[k]; }
+      });
+    }
     var linhas = Object.keys(grupos).map(function (k) { return grupos[k]; }).sort(function (a, b) {
       return a.ordem - b.ordem || (a.apelido < b.apelido ? -1 : a.apelido > b.apelido ? 1 : 0);
     });
@@ -346,6 +369,6 @@ function resumirSemanas(manifestos, terceiros, de, ate, comAusentes) {
       g.manifestos.sort(function (a, b) { return a.manifesto - b.manifesto; });
       total += g.valor; qtd += g.qtd; abertos += g.abertos;
     });
-    return { inicio: s, fim: somarDias(s, 6), linhas: linhas, total: arredondar2(total), qtd: qtd, abertos: abertos };
+    return { inicio: s, fim: somarDias(s, 6), linhas: linhas, total: arredondar2(total), qtd: qtd, abertos: abertos, casaGrupos: casaGrupos, casaQtd: casaQtd };
   });
 }

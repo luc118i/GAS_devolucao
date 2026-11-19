@@ -94,6 +94,23 @@ function testarRegras() {
   igual('semanas do arquivo', a1.semanas.map(function (s) { return [s.inicio, s.total, s.qtd]; }), [['2026-11-02', 1040, 1], ['2026-11-09', 1086, 3]]);
   igual('terceiro na prévia', a1.linhas[0].terceiro, 'Carlão');
 
+  // Motorista da casa: fora do cadastro e sem Adicional manual não é gravado nem cria terceiro.
+  var bc = function (n, vei, valor) { return { linha: 30 + n, bruto: { empresa: '1 - SIA', manifesto: String(900 + n), cadastro: '10/11/2026 08:00:00', status: 'Baixado', motorista: '5.5' + n + ' - CASA ' + n, adicionalManual: valor, veiculo: vei } }; };
+  var rc = { manifestos: [bc(1, 'AAA-1A11', ''), bc(2, 'JHD-6019', ''), bc(3, 'BBB-2B22', '150')], ignoradas: [], totais: null, colunasAusentes: [], periodo: null, filtros: [] };
+  var ac = analisarImportacao(rc, [], terceiros);
+  igual('casa: ignora só quem não é terceiro e não tem valor', ac.linhas.map(function (l) { return l.situacao; }), ['IGNORADO', 'NOVO', 'NOVO']);
+  igual('casa: não grava nem cria terceiro', [ac.resumo.ignorados, ac.gravar.novos.length, ac.gravar.terceirosNovos.map(function (t) { return t.placas; })], [1, 2, ['BBB-2B22']]);
+  // Motorista que dirige também para um terceiro: manifesto de placa fora do cadastro e sem valor é da casa.
+  var tr = [{ _linha: 2, apelido: 'Roberto', placas: 'TUY8A00', tipo: '', codigos: '31215', nomeSantri: 'ROBERTO', ativo: true }];
+  var br = function (n, vei, valor) { return { linha: 40 + n, bruto: { empresa: '1 - SIA', manifesto: String(950 + n), cadastro: '10/11/2026 08:00:00', status: 'Baixado', motorista: '31.215 - ROBERTO', adicionalManual: valor, veiculo: vei } }; };
+  var ar = analisarImportacao({ manifestos: [br(1, 'TUY8A00', ''), br(2, 'OVT-3323', ''), br(3, 'OVT-3323', '110')], ignoradas: [], totais: null, colunasAusentes: [], periodo: null, filtros: [] }, [], tr);
+  igual('casa: placa fora do cadastro e sem valor, mesmo com motorista conhecido', ar.linhas.map(function (l) { return l.situacao; }), ['NOVO', 'IGNORADO', 'NOVO']);
+  // Lista por semana: terceiro vindo de importação antiga e sempre sem frete é da casa e sai da lista; o da aba mensal fica.
+  var tc = [{ _linha: 2, apelido: 'Casa', placas: 'AAA-1A11', tipo: '', codigos: '', nomeSantri: '', ativo: true, origem: 'Importação IMP-1' },
+            { _linha: 3, apelido: 'Real', placas: 'BBB-2B22', tipo: '', codigos: '', nomeSantri: '', ativo: true, origem: 'Aba NOVEMBRO' }];
+  var mc = function (n, vei, valor) { return { chave: '1-' + n, manifesto: n, empresa: '1 - SIA', cadastro: '10/11/2026 08:00:00', status: 'Baixado', semana: '2026-11-09', semanaFim: '2026-11-15', veiculo: vei, motorista: 'X', nomeMotorista: 'X', adicionalManual: valor }; };
+  var sc = resumirSemanas([mc(1, 'AAA-1A11', null), mc(2, 'BBB-2B22', null), mc(3, 'BBB-2B22', 100)], tc, '2026-11-09', '2026-11-15', true)[0];
+  igual('casa sai da lista, real fica', [sc.linhas.map(function (g) { return g.apelido; }), sc.casaGrupos, sc.casaQtd, sc.qtd], [['Real'], 1, 1, 2]);
   // Reimportação: o que já está igual não muda; o que mudou aparece campo a campo.
   var base = a1.gravar.novos.map(function (m, i) { return Object.assign({}, m, { _linha: i + 2 }); });
   var a2 = analisarImportacao(rel, base, terceiros);
@@ -242,12 +259,23 @@ function testarRegras() {
   igual('frete: só motivo escrito', [a3f.status, a3f.nivel], ['ACRESCIMO_COM_MOTIVO', 'aviso']);
   igual('frete: valor diverge do Santri', [auditarManifestoFrete(mS(300), linhas2, ctxF).status, auditarManifestoFrete(mS(300), linhas2, ctxF).nivel], ['VALOR_DIVERGENTE', 'erro']);
   igual('frete: baixado sem frete', auditarManifestoFrete(mS(270), [], ctxF).status, 'SEM_FRETE');
-  igual('frete: aberto sem frete é só aviso', auditarManifestoFrete(mS(null, 'Em conferência'), [], ctxF).nivel, 'aviso');
+  igual('frete: aberto com valor e sem frete é só aviso', auditarManifestoFrete(mS(150, 'Em conferência'), [], ctxF).nivel, 'aviso');
+  igual('frete: sem valor e sem frete não há o que conferir', [auditarManifestoFrete(mS(null), [], ctxF).status, auditarManifestoFrete(mS(null, 'Em conferência'), [], ctxF).status], ['SEM_FRETE_A_PAGAR', 'SEM_FRETE_A_PAGAR']);
+  igual('frete: cancelado sem frete não é "frete não lançado"', [auditarManifestoFrete(mS(150, 'Cancelado'), [], ctxF).status, auditarManifestoFrete(mS(150, 'Cancelado'), [], ctxF).nivel], ['CANCELADO_SEM_FRETE', 'neutro']);
+  // Valor da tabela vazio na planilha: usa o cálculo, em vez de contar zero e inventar acréscimo.
+  var sv = auditarManifestoFrete(mS(100), [fl({ pedido: '1', valor: null, custo: 100, valorPago: 100 })], ctxF);
+  igual('frete: pedido sem VALOR usa o cálculo', [sv.tabela, sv.status, sv.acrescimo, sv.achados.map(function (a) { return a.codigo; }).filter(function (c) { return c !== 'ENTREGAS_DIVERGEM'; })], [100, 'OK', 0, ['TABELA_AUSENTE']]);
+  // Motivo de enchimento não justifica.
+  igual('motivo: "-" e "ok" não valem, texto de verdade vale', [temMotivo_('-'), temMotivo_('.'), temMotivo_('0'), temMotivo_('ok'), temMotivo_(''), temMotivo_('escada 3º andar'), temMotivo_('Fora de rota')], [false, false, false, false, false, true, true]);
+
   igual('frete: só na planilha, base cobre', auditarManifestoFrete(null, linhas2, ctxF).status, 'SEM_SANTRI');
   igual('frete: só na planilha, base não cobre', auditarManifestoFrete(null, linhas2, Object.assign({}, ctxF, { baseCobre: false })).status, 'FORA_DA_BASE');
   igual('frete: cancelado com pagamento', auditarManifestoFrete(mS(0, 'Cancelado'), linhas2, ctxF).status, 'CANCELADO_COM_PAGAMENTO');
   igual('frete: pago abaixo da tabela', auditarManifestoFrete(mS(100), [fl({ valorPago: 100 }), fl({ pedido: '2', valor: 85 })], ctxF).status, 'PAGO_A_MENOS');
   igual('frete: tabela que não bate com o cálculo', auditarManifestoFrete(mS(null), [fl({ tipo: 'TONELADA', peso: 1000, custo: 90, valor: 50, valorPago: 50 })], ctxF).achados.some(function (a) { return a.codigo === 'TABELA_DIVERGE'; }), true);
+  var fr = function (man, resp, ln, ped) { return { manifesto: man, pedido: ped, data: '2026-11-09', tipo: 'ENTREGA', custo: 95, peso: 100, valor: 95, motivo: '', responsavel: resp, linhaOrigem: ln, situacao: 'Ativo' }; };
+  var lp = listarPedidosFrete([fr(1, '', 12, 'b'), fr(1, 'Joao Paulo', 11, 'a'), fr(2, '', 13, 'c'), fr(3, 'Lucas', 14, 'd'), fr(3, '', 15, 'e')], {}, '2026-11-01', '2026-11-30');
+  igual('frete: responsável vale para o manifesto todo', lp.map(function (r) { return r.responsavel; }), ['Joao Paulo', 'Joao Paulo', '', 'Lucas', 'Lucas']);
   igual('frete: motivos agrupados', [categoriaDoMotivo('entrega fora de rota').id, categoriaDoMotivo('motoboy').id, categoriaDoMotivo('').id, categoriaDoMotivo('xyz').id], ['ROTA', 'MOTOBOY', 'SEM_MOTIVO', 'OUTROS']);
 
   // auditoria do período: 3 manifestos do Santri, 1 só na planilha de frete
@@ -277,6 +305,8 @@ function testarRegras() {
   igual('tarifa: noturna é especial', pd({ tipo: 'NOTURNA', custo: 1800, valor: 1800 }).situacao, 'ESPECIAL');
   igual('tarifa: antes da vigência não julga', pd({ data: '2026-08-15', custo: 120, valor: 120 }).situacao, 'SEM_TARIFA');
   igual('tarifa: sem custo', pd({ custo: null }).situacao, 'SEM_CUSTO');
+  igual('tarifa: VALOR vazio usa o cálculo no excesso', pd({ custo: 120, valor: null, motivo: '' }).excesso, 25);
+  igual('motivo vazio de enchimento = sem justificativa', [pd({ custo: 120, valor: 120, motivo: '-' }).situacao, pd({ custo: 120, valor: 120, motivo: 'escada' }).situacao], ['SEM_JUSTIFICATIVA', 'JUSTIFICADO']);
   var pl = listarPedidosFrete([
     { manifesto: 1, pedido: '10', data: '2026-11-10', tipo: 'ENTREGA', custo: 120, peso: 5, valor: 120, motivo: 'escada', situacao: 'Ativo', linhaOrigem: 5, motorista: 'X' },
     { manifesto: 1, pedido: '11', data: '2026-11-10', tipo: 'TONELADA', custo: 110, peso: 1000, valor: 110, motivo: '', situacao: 'Ativo', linhaOrigem: 6, motorista: 'X' },
@@ -287,7 +317,7 @@ function testarRegras() {
   igual('planilha de pedidos: terceiro e categoria', [pl[0].terceiro, pl[0].categoria, pl[0].situacao, pl[0].statusManifesto], ['Carlão', 'Escada / andar / vão', 'JUSTIFICADO', 'Confere']);
 
   // ── nomes das classificações e casos de duplicidade ──
-  var codigosUsados = ['SEM_FRETE', 'SEM_SANTRI', 'FORA_DA_BASE', 'PEDIDO_REPETIDO', 'PAGAMENTO_DIVIDIDO', 'VALOR_PAGO_MULTIPLO', 'SEM_VALOR_PAGO', 'CANCELADO_COM_PAGAMENTO', 'VALOR_DIVERGENTE', 'ARREDONDAMENTO',
+  var codigosUsados = ['TABELA_AUSENTE', 'CANCELADO_SEM_FRETE', 'SEM_FRETE_A_PAGAR', 'SEM_FRETE', 'SEM_SANTRI', 'FORA_DA_BASE', 'PEDIDO_REPETIDO', 'PAGAMENTO_DIVIDIDO', 'VALOR_PAGO_MULTIPLO', 'SEM_VALOR_PAGO', 'CANCELADO_COM_PAGAMENTO', 'VALOR_DIVERGENTE', 'ARREDONDAMENTO',
     'ACRESCIMO_JUSTIFICADO', 'ACRESCIMO_COM_MOTIVO', 'ACRESCIMO_SEM_MOTIVO', 'PAGO_A_MENOS', 'TABELA_DIVERGE', 'PEDIDO_EM_OUTRO_MANIFESTO', 'EXTRA_SEM_MOTIVO', 'ENTREGAS_DIVERGEM', 'MOTORISTA_DIVERGE', 'DATA_DIVERGE', 'MANIFESTO_SUSPEITO', 'OK'];
   igual('toda classificação tem nome e explicação', codigosUsados.filter(function (c) { return !ROTULOS_FRETE[c] || !ROTULOS_FRETE[c].rotulo || !ROTULOS_FRETE[c].explicacao || /^[A-Z_]+$/.test(ROTULOS_FRETE[c].rotulo); }), []);
   igual('nenhum achado sai com o código no lugar do nome', auditarManifestoFrete(null, [fl({ valorPago: 100 }), fl({ pedido: '2', manifesto: 5 })], ctxF).achados.every(function (a) { return a.rotulo && !/^[A-Z_]+$/.test(a.rotulo); }), true);
@@ -301,6 +331,26 @@ function testarRegras() {
   igual('valor pago em duas linhas que não fecha', auditarManifestoFrete(mS(null), [fl({ pedido: '1', valor: 100, custo: 100, valorPago: 200 }), fl({ pedido: '2', valor: 50, custo: 50, valorPago: 200 })], ctxF).achados.some(function (a) { return a.codigo === 'VALOR_PAGO_MULTIPLO'; }), true);
 
   igual('duplicidade: o valor a mais não vira segundo problema', ad.achados.filter(function (a) { return /^ACRESCIMO/.test(a.codigo); }).every(function (a) { return a.nivel === 'info'; }), true);
+
+  // ── página do terceiro ──
+  var mT = function (n, status, valor, extra) { return Object.assign({ manifesto: n, status: status, valor: valor, entregas: 5, enderecos: 4, veiculo: 'ABC1D23', cadastro: '10/11/2026 08:00:00' }, extra || {}); };
+  var grupoT = function (ms, extra) {
+    var validos = ms.filter(function (m) { return m.status !== 'Cancelado'; });
+    return Object.assign({ chave: 't|0', apelido: 'FULANO', cadastrado: true, tipo: 'TRUCK', placas: ['ABC1D23'], motoristas: ['FULANO'], qtd: ms.length, cancelados: ms.length - validos.length,
+      valor: validos.reduce(function (t, m) { return t + (m.valor || 0); }, 0), abertos: validos.filter(function (m) { return m.status !== 'Baixado'; }).length, semValor: 0, manifestos: ms }, extra || {});
+  };
+  var semT = function (inicio, g) { return { inicio: inicio, fim: somarDias(inicio, 6), linhas: g ? [g] : [] }; };
+  var histT = [semT('2026-10-19', grupoT([mT(1, 'Baixado', 1000)])), semT('2026-10-26', grupoT([mT(2, 'Baixado', 1000)])), semT('2026-11-02', null)];
+  var okT = montarAuditoriaTerceiro(histT.concat([semT('2026-11-09', grupoT([mT(3, 'Baixado', 1000), mT(4, 'Baixado', 100)]))]), 't|0', null, []);
+  igual('terceiro: valor, entregas e média', [okT.resumo.valor, okT.resumo.entregas, okT.comparativo.mediaValor, okT.comparativo.semanasBase], [1100, 10, 1000, 2]);
+  igual('terceiro: sem frete configurado não inventa conferência', [okT.frete, okT.manifestos[0].frete], [null, null]);
+  igual('terceiro: sem NF vira informação, não problema', okT.pontos.map(function (p) { return p.nivel + ':' + p.titulo; }), ['info:Sem nota fiscal registrada']);
+  igual('terceiro: sem manifestos na semana devolve nulo', montarAuditoriaTerceiro(histT, 't|0', null, []), null);
+  var altoT = montarAuditoriaTerceiro(histT.slice(0, 2).concat([semT('2026-11-09', grupoT([mT(3, 'Baixado', 2000), mT(4, 'Em conferência', null)]))]), 't|0', null, [{ numero: '9', valor: 500, inicio: '2026-11-09', fim: '2026-11-15', conferencia: { status: 'NF_MAIOR', resumo: 'A NF cobra mais.' } }]);
+  igual('terceiro: variação, em aberto e NF que não bate', [altoT.comparativo.variacao, altoT.pontos.some(function (p) { return /em aberto/.test(p.titulo); }), altoT.pontos.some(function (p) { return p.nivel === 'erro' && /NF 9/.test(p.titulo); }), altoT.veredito.nivel], [100, true, true, 'erro']);
+  var audT = { itens: [{ manifesto: 3, noSantri: true, status: 'ACRESCIMO_SEM_MOTIVO', rotulo: 'Acréscimo sem motivo', nivel: 'erro', resumo: 'x', tabela: 900, valorPago: 1000, valorSantri: 1000, acrescimo: 100, qtdPedidos: 2, residual: 100 }] };
+  var frT = montarAuditoriaTerceiro([semT('2026-11-09', grupoT([mT(3, 'Baixado', 1000)]))], 't|0', audT, []);
+  igual('terceiro: frete somado e acréscimo sem motivo vira problema', [frT.frete.valorPago, frT.frete.acrescimoSemMotivo, frT.manifestos[0].frete.rotulo, frT.pontos.some(function (p) { return p.titulo === 'Acréscimo sem motivo'; })], [1000, 100, 'Acréscimo sem motivo', true]);
 
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);

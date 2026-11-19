@@ -4,7 +4,9 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-18 r4 (fase 3: auditoria de frete)',
+  VERSAO: '2026-11-19 r14 (página de auditoria do terceiro)',
+  ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
+  VERSAO_CACHE: 'c7',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
   NOME_APP: 'SR_dados/Controle de terceirizados',
   FAVICON_URL: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-300x300.png',

@@ -45,7 +45,7 @@ function iniciar() {
     var pronto = repoPronto_();
     return {
       usuario: usuario_(), versao: CONFIG.VERSAO, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
-      campoValor: tituloCampo(CONFIG.CAMPO_VALOR), toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO,
+      campoValor: tituloCampo(CONFIG.CAMPO_VALOR), rotuloValor: CONFIG.ROTULO_VALOR, toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO,
       rotulosFrete: ROTULOS_FRETE, rotulosPedido: ROTULO_SITUACAO_PEDIDO, explicacaoPedido: EXPLICACAO_SITUACAO_PEDIDO
     };
   });
@@ -266,7 +266,7 @@ function novaVersaoDados_() { return propriedadeScript_('VERSAO_DADOS', String(D
 
 /** Resposta de consulta guardada (compactada) até a base mudar. Se não couber no cache, só calcula. */
 function comCache_(chave, calcular) {
-  var cache = CacheService.getScriptCache(), k = 'q_' + versaoDados_() + '_' + chave;
+  var cache = CacheService.getScriptCache(), k = 'q_' + CONFIG.VERSAO_CACHE + '_' + versaoDados_() + '_' + chave;
   try {
     var guardado = cache.get(k);
     if (guardado) { var r = JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(guardado), 'application/x-gzip', 'q.gz')).getDataAsString()); r.doCache = true; return r; }
@@ -362,20 +362,61 @@ function consultarFrete(de, ate) {
     if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
     if (!repoFretePronto_()) return { pronto: false };
-    return comCache_('man_' + de + '_' + ate, function () {
-      var leves = repoLerFretesLeves_(), sincs = repoLerSincronizacoes_();
-      var mLeves = repoLerManifestosLeves_(), manifestos = repoLerManifestosDe_(mLeves, segundaDaSemana(de), ate, []);
-      var fretes = repoLerFretesDe_(leves, de, ate, manifestos.map(function (m) { return m.manifesto; }));
-      var res = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves, numerosDe_(mLeves));
-      var ult = sincs[sincs.length - 1] || null;
-      res.pronto = true;
-      res.configurado = !!idPlanilhaFrete_();
-      res.base = { pedidos: leves.filter(function (f) { return f.situacao !== 'Removido'; }).length, removidos: leves.filter(function (f) { return f.situacao === 'Removido'; }).length };
-      res.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA');
-      res.ultimaMudanca = ult ? { quando: ult.quando, usuario: ult.usuario, novos: ult.novos, alteradas: ult.alteradas, removidas: ult.removidas } : null;
-      res.origem = origemFrete_(sincs);
-      res.tolerancia = CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
-      return res;
+    return auditoriaFreteCache_(de, ate);
+  });
+}
+
+/** Auditoria do período, guardada em cache (a tela de frete e a página do terceiro usam a mesma resposta). */
+function auditoriaFreteCache_(de, ate) {
+  return comCache_('man_' + de + '_' + ate, function () {
+    var leves = repoLerFretesLeves_(), sincs = repoLerSincronizacoes_();
+    var mLeves = repoLerManifestosLeves_(), manifestos = repoLerManifestosDe_(mLeves, segundaDaSemana(de), ate, []);
+    var fretes = repoLerFretesDe_(leves, de, ate, manifestos.map(function (m) { return m.manifesto; }));
+    var res = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves, numerosDe_(mLeves));
+    var ult = sincs[sincs.length - 1] || null;
+    res.pronto = true;
+    res.configurado = !!idPlanilhaFrete_();
+    res.base = { pedidos: leves.filter(function (f) { return f.situacao !== 'Removido'; }).length, removidos: leves.filter(function (f) { return f.situacao === 'Removido'; }).length };
+    res.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA');
+    res.ultimaMudanca = ult ? { quando: ult.quando, usuario: ult.usuario, novos: ult.novos, alteradas: ult.alteradas, removidas: ult.removidas } : null;
+    res.origem = origemFrete_(sincs);
+    res.tolerancia = CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO;
+    return res;
+  });
+}
+
+/**
+ * Página do terceiro: tudo o que importa para auditar um terceiro numa semana (Santri, frete pago, NFs, histórico e pontos de atenção).
+ * @param {string} chave   chave do grupo (a mesma que a lista da Home usa)
+ * @param {string} inicio  qualquer dia da semana (yyyy-MM-dd)
+ */
+function auditoriaTerceiro(chave, inicio) {
+  return api_('auditoriaTerceiro', function () {
+    if (!chave || typeof chave !== 'string' || chave.length > 80) throw new Error('Terceiro inválido.');
+    if (!isoValida(inicio)) throw new Error('Semana inválida.');
+    if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
+    var seg = segundaDaSemana(inicio), fim = somarDias(seg, 6), desde = somarDias(seg, -7 * SEMANAS_HISTORICO_TERCEIRO);
+    return comCache_('ter_' + chave + '_' + seg, function () {
+      var manifestos = repoLerManifestos_(), terceiros = repoLerTerceiros_();
+      var semanas = resumirSemanas(manifestos, terceiros, desde, fim, false);
+      var auditoria = repoFretePronto_() ? auditoriaFreteCache_(seg, fim) : null;
+
+      var notas = [];
+      if (repoNotasPronto_()) {
+        var grupo = semanas[semanas.length - 1].linhas.filter(function (g) { return g.chave === chave; })[0];
+        if (grupo) {
+          var alvo = normalizar(grupo.apelido), importacoes = repoLerImportacoes_();
+          repoLerNotas_().forEach(function (n) {
+            if (normalizar(n.terceiro) !== alvo || n.inicio > fim || n.fim < seg) return;
+            notas.push(Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes) }));
+          });
+        }
+      }
+      var r = montarAuditoriaTerceiro(semanas, chave, auditoria, notas);
+      if (!r) throw new Error('Este terceiro não tem manifestos na semana de ' + isoParaBR(seg) + '.');
+      r.freteConfigurado = !!auditoria;
+      r.lidoEm = agoraTexto_('dd/MM/yyyy HH:mm');
+      return r;
     });
   });
 }
@@ -395,7 +436,7 @@ function consultarPedidosFrete(de, ate) {
       var aud = auditarFretePeriodo(manifestos, fretes, repoLerTerceiros_(), repoLerImportacoes_(), de, ate, leves, numerosDe_(mLeves));
       var mapa = {};
       aud.itens.forEach(function (i) { mapa[i.manifesto] = { terceiro: i.terceiro, rotulo: i.rotulo, nivel: i.nivel }; });
-      return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS };
+      return { pronto: true, linhas: listarPedidosFrete(fretes, mapa, de, ate), tarifa: tarifaVigente(ate), tarifas: CONFIG.FRETE.TARIFAS, semData: fretes.filter(function (l) { return l.situacao !== 'Removido' && !l.data; }).length };
     });
   });
 }

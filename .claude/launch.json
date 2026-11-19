@@ -11,7 +11,7 @@
         "--controle",
         "C:/Users/Só Reparos/Downloads/[SR] Controle tercerizados.xlsx",
         "--amostra",
-        "C:/Users/Só Reparos/Downloads/Relação de manifestos - 10-11-2026.ods"
+        "C:/Users/Só Reparos/Downloads/Relação de manifestos - 18-11-2026.ods"
       ],
       "port": 8765
     },
@@ -25,7 +25,7 @@
         "--controle",
         "C:/Users/Só Reparos/Downloads/[SR] Controle tercerizados.xlsx",
         "--amostra",
-        "C:/Users/Só Reparos/Downloads/Relação de manifestos - 10-11-2026.ods",
+        "C:/Users/Só Reparos/Downloads/Relação de manifestos - 18-11-2026.ods",
         "--frete",
         "C:/Users/Só Reparos/Downloads/frete-valores.json"
       ],
