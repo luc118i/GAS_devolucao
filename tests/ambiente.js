@@ -46,7 +46,7 @@ function formatarData(d, formato) {
 function criarAmbiente(inicial) {
   inicial = inicial || {};
   const base = {
-    manifestos: (inicial.manifestos || []).slice(), terceiros: (inicial.terceiros || []).slice(), importacoes: [], notas: [], log: [], fretes: [], fretesHist: [], sincronizacoes: [], origemFrete: inicial.origemFrete || null, props: Object.assign({ FRETE_PLANILHA_ID: 'planilha-frete-teste' }, inicial.props || {}),
+    manifestos: (inicial.manifestos || []).slice(), terceiros: (inicial.terceiros || []).slice(), importacoes: [], notas: [], pagamentos: [], log: [], fretes: [], fretesHist: [], sincronizacoes: [], origemFrete: inicial.origemFrete || null, props: Object.assign({ FRETE_PLANILHA_ID: 'planilha-frete-teste' }, inicial.props || {}),
     pronto: inicial.pronto !== false
   };
   const cache = {};
@@ -84,6 +84,9 @@ function criarAmbiente(inicial) {
   ctx.repoNotasPronto_ = () => true;
   ctx.repoLerNotas_ = () => clonar(base.notas);
   ctx.repoGravarNota_ = n => { base.notas.push(clonar(n)); };
+  ctx.repoPagamentosPronto_ = () => true;
+  ctx.repoLerPagamentos_ = () => clonar(base.pagamentos);
+  ctx.repoGravarPagamentos_ = linhas => { linhas.forEach(l => base.pagamentos.push(clonar(l))); };
   ctx.repoFretePronto_ = () => true;
   ctx.repoLerOrigemFrete_ = () => {
     if (!base.origemFrete) throw new Error('A planilha de frete não está configurada.');

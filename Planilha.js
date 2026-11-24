@@ -183,6 +183,23 @@ function repoLerNotas_() {
   return lerAba_(CONFIG.ABA_NOTAS, CAMPOS_NOTA).objetos.filter(function (o) { return o.chave; });
 }
 
+/** A aba de pagamentos existe? Quem já instalou antes precisa rodar "setup" de novo. */
+function repoPagamentosPronto_() {
+  return !!planilha_().getSheetByName(CONFIG.ABA_PAGAMENTOS);
+}
+
+function repoLerPagamentos_() {
+  if (!repoPagamentosPronto_()) return [];
+  return lerAba_(CONFIG.ABA_PAGAMENTOS, CAMPOS_PAGAMENTO).objetos.filter(function (o) { return o.manifesto; });
+}
+
+/** Acrescenta linhas de pagamento no fim da APP_PAGAMENTOS. */
+function repoGravarPagamentos_(linhas) {
+  var aba = lerAba_(CONFIG.ABA_PAGAMENTOS, CAMPOS_PAGAMENTO);
+  anexarLinhas_(aba.sheet, linhas.map(function (l) { return linhaDeObjeto_(l, CAMPOS_PAGAMENTO, aba.mapa, aba.largura); }), formatosDaLinha_(CAMPOS_PAGAMENTO, aba.mapa, aba.largura));
+  SpreadsheetApp.flush();
+}
+
 /** Acrescenta uma nota no fim da APP_NOTAS. */
 function repoGravarNota_(nota) {
   var aba = lerAba_(CONFIG.ABA_NOTAS, CAMPOS_NOTA);

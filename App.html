@@ -217,6 +217,7 @@
       $('dataSemana').value = per.modo === 'semana' ? per.inicio : per.modo === 'periodo' ? per.de : per.mes + '-01';
       $('corteDe').value = per.modo === 'periodo' ? per.de : ''; $('corteAte').value = per.modo === 'periodo' ? per.ate : '';
       $('atalhoUltima').disabled = !per.ultima;
+      editando = per.modo === 'periodo' ? 'corte' : 'semana';
     }
   });
   document.addEventListener('click', function (ev) {
@@ -235,15 +236,20 @@
     if (!this.value || $('corteAte').value) return;
     if (new Date(this.value + 'T00:00:00Z').getUTCDay() === 4) $('corteAte').value = somarDias(this.value, 4);
   });
-  $('btnAplicarCorte').addEventListener('click', function () {
+  var editando = 'semana';   // qual bloco do popover o usuário mexeu por último: o botão "Aplicar" vale para ele
+  ['corteDe', 'corteAte'].forEach(function (id) { $(id).addEventListener('input', function () { editando = 'corte'; }); $(id).addEventListener('change', function () { editando = 'corte'; }); });
+  $('dataSemana').addEventListener('input', function () { editando = 'semana'; });
+  function aplicarCorte() {
     var de = $('corteDe').value, ate = $('corteAte').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) { toast('Escolha a data inicial e a final.'); return; }
     if (ate < de) { toast('A data final precisa ser igual ou depois da inicial.'); return; }
     if (diasEntreIso(de, ate) > 69) { toast('Escolha um período de até 70 dias.'); return; }
     fecharPop();
     definirPeriodo({ modo: 'periodo', de: de, ate: ate });
-  });
+  }
+  $('btnAplicarCorte').addEventListener('click', aplicarCorte);
   $('btnAplicarPeriodo').addEventListener('click', function () {
+    if (editando === 'corte') { aplicarCorte(); return; }
     var v = $('dataSemana').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast('Escolha uma data.'); return; }
     fecharPop();

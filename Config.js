@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-24 r18 (notas: PDF + período do calendário)',
+  VERSAO: '2026-11-24 r19 (notas: manifestos escolhidos e pagamento)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
@@ -24,6 +24,8 @@ var CONFIG = {
   ABA_LOG: 'LOG_APP',
   /** Fase 2: notas fiscais dos terceiros (criada pelo setup). */
   ABA_NOTAS: 'APP_NOTAS',
+  /** Pagamento de manifestos (trilha só de acréscimo: vale a última linha de cada manifesto). */
+  ABA_PAGAMENTOS: 'APP_PAGAMENTOS',
 
   /** Fase 3: auditoria de frete. A planilha de frete é lida (só leitura) e copiada para as abas abaixo. */
   ABA_FRETES: 'APP_FRETES',
@@ -161,6 +163,20 @@ var CAMPOS_NOTA = [
   { id: 'chaveAcesso', titulo: 'Chave de acesso', tipo: 'texto' },
   { id: 'arquivo', titulo: 'Arquivo (PDF)', tipo: 'texto' },
   { id: 'obs', titulo: 'Observação', tipo: 'texto' },
+  { id: 'registradoEm', titulo: 'Registrado em', tipo: 'datahora' },
+  { id: 'usuario', titulo: 'Registrado por', tipo: 'texto' }
+];
+
+/**
+ * Pagamento dos manifestos (APP_PAGAMENTOS). Só se acrescenta: o estado atual de um manifesto é a sua última linha.
+ * `nota` guarda a chave da NF que o pagou (e também diz quais manifestos a NF cobriu); desfazer grava "Não" com a nota em branco.
+ */
+var CAMPOS_PAGAMENTO = [
+  { id: 'manifesto', titulo: 'Manifesto', tipo: 'inteiro' },
+  { id: 'pago', titulo: 'Pago', tipo: 'texto' },
+  { id: 'nota', titulo: 'Chave da NF', tipo: 'texto' },
+  { id: 'numeroNf', titulo: 'Número da NF', tipo: 'texto' },
+  { id: 'valor', titulo: 'Valor', tipo: 'numero' },
   { id: 'registradoEm', titulo: 'Registrado em', tipo: 'datahora' },
   { id: 'usuario', titulo: 'Registrado por', tipo: 'texto' }
 ];

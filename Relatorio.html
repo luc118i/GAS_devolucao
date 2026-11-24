@@ -4,6 +4,17 @@
   #viewRelatorio.pagina { max-width: 900px; }
   .rel-barra { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); flex-wrap: wrap; margin-bottom: var(--e-4); }
   .rel-barra .rel-dica { color: var(--texto-3); font-size: var(--fs-sm); }
+  .rel-sel { border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); padding: var(--e-4); margin-bottom: var(--e-4); }
+  .rel-sel-topo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; margin-bottom: var(--e-3); }
+  .rel-sel-topo h2 { margin: 0; font-size: var(--fs-md); }
+  .rel-sel-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rel-sel-acoes .btn { padding: 4px 12px; min-height: 0; }
+  .rel-sel-lista { display: grid; gap: 2px; max-height: 320px; overflow: auto; }
+  .rel-sel-item { display: grid; grid-template-columns: auto 1fr auto; gap: var(--e-3); align-items: center; padding: 6px 8px; border-radius: var(--r-sm, 6px); cursor: pointer; font-size: var(--fs-sm); }
+  .rel-sel-item:hover { background: var(--superficie-2); }
+  .rel-sel-item .meta { color: var(--texto-3); }
+  .rel-sel-item .valor { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .rel-sel-resumo { margin-top: var(--e-3); font-size: var(--fs-sm); color: var(--texto-2); }
   .rel-folha {
     --rel-cor: var(--sr-navy, #1F3354); --rel-rotulo: #F1F4F9; --rel-linha: #CBD2DE; --rel-escuro: #1D1D1F;
     background: #fff; color: #111; border: 1px solid var(--borda); border-radius: var(--r-md); box-shadow: var(--sombra-2, 0 4px 18px rgba(0,0,0,.08));
@@ -49,7 +60,7 @@
   .rel-rodape b { color: #222; }
   @media print {
     @page { size: A4; margin: 16mm 14mm 24mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8.5pt Arial, sans-serif; color: #555; } }
-    .rel-barra { display: none !important; }
+    .rel-barra, .rel-sel { display: none !important; }
     #viewRelatorio.pagina { max-width: none; padding: 0; }
     .rel-folha { border: 0; border-radius: 0; box-shadow: none; padding: 0; }
     .rel-rodape { position: fixed; left: 0; right: 28mm; bottom: -17mm; margin: 0; text-align: left; background: #fff; }
@@ -80,13 +91,13 @@
   }
 
   /** Monta a folha a partir da página do terceiro (dados já carregados). */
-  function montar(d) {
+  function montar(d, escolhidos) {
     var emp = (SR.cfg && SR.cfg.empresa) || {}, t = d.terceiro, s = d.semana, r = d.resumo;
-    var lista = d.manifestos.filter(function (m) { return !cancelado(m); }).sort(function (a, b) {
+    var lista = d.manifestos.filter(function (m) { return !cancelado(m) && escolhidos[m.manifesto]; }).sort(function (a, b) {
       return String(a.cadastro || '').split(' ')[0].split('/').reverse().join('') < String(b.cadastro || '').split(' ')[0].split('/').reverse().join('') ? -1 : 1;
     });
     var abertos = lista.filter(function (m) { return !baixado(m); });
-    var nCancel = d.manifestos.length - lista.length;
+    var nCancel = d.manifestos.filter(cancelado).length, nFora = d.manifestos.filter(function (m) { return !cancelado(m) && !escolhidos[m.manifesto]; }).length;
     var total = lista.reduce(function (a, m) { return a + (typeof m.valor === 'number' ? m.valor : 0); }, 0);
     var entregas = lista.reduce(function (a, m) { return a + (typeof m.entregas === 'number' ? m.entregas : 0); }, 0);
     var logo = document.querySelector('.marca img');
@@ -105,7 +116,7 @@
 
     var resumo = secao('Resumo do período', [
       h('table', { class: 'rel-dt' }, h('tbody', {}, [
-        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
+        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : '') + (nFora ? ' (' + nFora + ' fora desta nota)' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
       ])),
       h('div', { class: 'rel-total' }, [h('span', {}, 'Valor total dos serviços'), h('strong', {}, moeda(total))]),
       abertos.length ? h('div', { class: 'rel-aviso' }, abertos.length + (abertos.length > 1 ? ' manifestos ainda estão em aberto' : ' manifesto ainda está em aberto') + ' (sem baixa no sistema de entregas). O valor deles pode mudar até a baixa; confirme antes de emitir a nota.') : null
@@ -143,10 +154,70 @@
     return h('div', { class: 'rel-folha' }, [cab, prestador, resumo, tabela, obs, assina, rodape]);
   }
 
+  var atual = null;   // {d, escolhidos}
+
+  /** Painel para escolher quais manifestos entram no relatório (não sai na impressão). */
+  function painelSelecao(d, aoMudar) {
+    var itens = d.manifestos.filter(function (m) { return !cancelado(m); }).sort(function (a, b) { return a.manifesto - b.manifesto; });
+    var resumo = h('div', { class: 'rel-sel-resumo' });
+    var caixas = {};
+    function marca(fn) { itens.forEach(function (m) { atual.escolhidos[m.manifesto] = fn(m); caixas[m.manifesto].checked = !!atual.escolhidos[m.manifesto]; }); atualizar(); }
+    function atualizar() {
+      var n = 0, v = 0;
+      itens.forEach(function (m) { if (atual.escolhidos[m.manifesto]) { n++; v += typeof m.valor === 'number' ? m.valor : 0; } });
+      resumo.textContent = n + ' de ' + itens.length + ' manifestos na nota · ' + moeda(v);
+      aoMudar();
+    }
+    var lista = h('div', { class: 'rel-sel-lista' }, itens.map(function (m) {
+      var cx = h('input', { type: 'checkbox' });
+      cx.checked = !!atual.escolhidos[m.manifesto]; caixas[m.manifesto] = cx;
+      cx.addEventListener('change', function () { atual.escolhidos[m.manifesto] = cx.checked; atualizar(); });
+      return h('label', { class: 'rel-sel-item' }, [cx,
+        h('span', {}, [h('b', {}, String(m.manifesto)), h('span', { class: 'meta' }, ' · cadastro ' + dia(m.cadastro) + (m.baixa ? ' · baixa ' + dia(m.baixa) : '') + ' · ' + (m.status || 'sem status') + (m.pago ? ' · PAGO' + (m.notaPaga ? ' na NF ' + m.notaPaga : '') : ''))]),
+        h('span', { class: 'valor' }, typeof m.valor === 'number' ? moeda(m.valor) : '—')]);
+    }));
+    var busca = h('input', { type: 'search', placeholder: 'Filtrar por número ou data (ex.: 1751 ou 16/11)', style: 'margin-bottom: var(--e-2); width: 100%' });
+    busca.addEventListener('input', function () {
+      var q = busca.value.trim().toLowerCase();
+      [].forEach.call(lista.children, function (l) { l.hidden = !!q && l.innerText.toLowerCase().indexOf(q) < 0; });
+    });
+    var marcaVisiveis = function (marcado) {
+      [].forEach.call(lista.children, function (l) {
+        if (l.hidden) return;
+        var cx = l.querySelector('input'), num = Number((/^\s*(\d+)/.exec(l.innerText) || [])[1]);
+        cx.checked = marcado; atual.escolhidos[num] = marcado;
+      });
+      atualizar();
+    };
+    var painel = h('section', { class: 'rel-sel' }, [
+      h('div', { class: 'rel-sel-topo' }, [h('h2', {}, 'Manifestos que serão pagos'), h('div', { class: 'rel-sel-acoes' }, [
+        SR.botao('Todos', 'leve', function () { marca(function () { return true; }); }),
+        SR.botao('Só a pagar', 'leve', function () { marca(function (m) { return baixado(m) && !m.pago; }); }),
+        SR.botao('Nenhum', 'leve', function () { marca(function () { return false; }); }),
+        SR.botao('Marcar à vista', 'leve', function () { marcaVisiveis(true); }),
+        SR.botao('Desmarcar à vista', 'leve', function () { marcaVisiveis(false); })
+      ])]),
+      busca, lista, resumo
+    ]);
+    return { el: painel, atualizar: atualizar };
+  }
+
   function abrir(d) {
     if (!d || !d.manifestos) return;
-    limpar($('relConteudo')).appendChild(montar(d));
-    $('relDica').textContent = 'Confira e use "Imprimir / salvar PDF". Na janela de impressão escolha "Salvar como PDF" e desmarque "Cabeçalhos e rodapés".';
+    atual = { d: d, escolhidos: {} };
+    d.manifestos.forEach(function (m) { if (!cancelado(m) && baixado(m) && !m.pago) atual.escolhidos[m.manifesto] = true; });   // padrão: baixados que ainda não foram pagos
+    var folha = h('div', {});
+    var desenhar = function () {
+      var n = Object.keys(atual.escolhidos).filter(function (k) { return atual.escolhidos[k]; }).length;
+      limpar(folha);
+      if (n) folha.appendChild(montar(d, atual.escolhidos)); else folha.appendChild(SR.msg('aviso', 'Marque ao menos um manifesto para montar o relatório.'));
+      $('btnImprimirRelatorio').disabled = !n;
+    };
+    var painel = painelSelecao(d, desenhar);
+    var alvo = limpar($('relConteudo'));
+    alvo.appendChild(painel.el); alvo.appendChild(folha);
+    painel.atualizar();
+    $('relDica').textContent = 'Escolha os manifestos, confira e use "Imprimir / salvar PDF". Na janela de impressão escolha "Salvar como PDF" e desmarque "Cabeçalhos e rodapés".';
     SR.irPara('relatorio');
     window.scrollTo(0, 0);
   }

@@ -97,7 +97,7 @@ function lerTextoNota(texto) {
     var m;
     while ((m = re.exec(plano))) {
       var d = RE_DINHEIRO_.exec(plano.slice(m.index + m[0].length, m.index + m[0].length + 160));
-      if (d) { if (!r.valor) r.valor = d[1]; junta(d[1]); }
+      if (d && numeroBR(d[1]) > 0) { if (!r.valor) r.valor = d[1]; junta(d[1]); }
     }
   });
   var todos = plano.match(/(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\b/g) || [];
@@ -187,14 +187,35 @@ function faixasDeDias_(dias) {
 }
 
 /**
+ * Estado de pagamento a partir das linhas de APP_PAGAMENTOS (na ordem da aba: a última de cada manifesto vale).
+ * @return {{porManifesto: Object, porNota: Object}} porNota: chave da NF → {manifesto: true} dos que ela cobriu (mesmo se depois desfeitos).
+ */
+function estadoPagamentos(linhas) {
+  var porManifesto = {}, porNota = {};
+  (linhas || []).forEach(function (l) {
+    var n = Number(l.manifesto);
+    if (!n) return;
+    porManifesto[n] = { pago: l.pago === 'Sim', nota: l.nota || '', numeroNf: l.numeroNf || '', quando: l.registradoEm || '' };
+    if (l.nota) (porNota[l.nota] = porNota[l.nota] || {})[n] = true;
+  });
+  return { porManifesto: porManifesto, porNota: porNota };
+}
+
+/**
  * Confere uma nota contra os manifestos.
  * @param {Object} nota  normalizada (terceiro, numero, emissao, valor, inicio, fim)
  * @param {Object[]} manifestos  base inteira
  * @param {Object[]} terceiros  cadastro
  * @param {Object[]} importacoes  histórico (para saber que dias a base cobre)
+ * @param {{porManifesto: Object, porNota: Object}=} pagamentos  estado de pagamento; com `nota.selecionados` (lista de números) só estes entram na conta.
+ *   Sem seleção: a NF já registrada usa os manifestos que ela cobriu; uma nova usa todos os não pagos.
  * @return {Object} status: CONFERE | CONFERE_NA_EMISSAO | INCONCLUSIVO | NF_MAIOR | NF_MENOR | SEM_MANIFESTOS
  */
-function conferirNota(nota, manifestos, terceiros, importacoes) {
+function conferirNota(nota, manifestos, terceiros, importacoes, pagamentos) {
+  var pag = pagamentos || { porManifesto: {}, porNota: {} };
+  var escolha = null;
+  if (nota.selecionados) { escolha = {}; nota.selecionados.forEach(function (n) { escolha[Number(n)] = true; }); }
+  else if (nota.chave && pag.porNota[nota.chave]) escolha = pag.porNota[nota.chave];
   var idx = indexarTerceiros(terceiros), alvo = normalizar(nota.terceiro);
   var cadastro = idx.lista.filter(function (t) { return normalizar(t.apelido) === alvo; })[0] || null;
   var limiteEmissao = nota.emissao ? chaveDataHora_(nota.emissao) : '';
@@ -203,16 +224,23 @@ function conferirNota(nota, manifestos, terceiros, importacoes) {
   var doPeriodo = [];
   manifestos.forEach(function (m) {
     var d = dataHoraBR(m.cadastro);
-    if (!d || d.invalida || d.iso < nota.inicio || d.iso > nota.fim) return;
+    var pedido = nota.extras && nota.extras.indexOf(Number(m.manifesto)) >= 0;   // escolhido pelo número: entra mesmo fora do período
+    if (!d || d.invalida || ((d.iso < nota.inicio || d.iso > nota.fim) && !pedido)) return;
     var t = vincularTerceiro(m, idx).terceiro;
     if (t && normalizar(t.apelido) === alvo) doPeriodo.push({ m: m, dia: d.iso });
   });
 
-  var total = 0, naEmissao = 0, abertos = 0, semValor = 0, cancelados = 0, depois = 0, valorDepois = 0, porDia = {};
+  var total = 0, naEmissao = 0, abertos = 0, semValor = 0, cancelados = 0, depois = 0, valorDepois = 0, porDia = {}, fora = 0, jaPagos = 0;
   var lista = doPeriodo.map(function (x) {
     var m = x.m, valor = m[CONFIG.CAMPO_VALOR];
     var info = { manifesto: m.manifesto, empresa: m.empresa, cadastro: m.cadastro, baixa: m.baixa || '', status: m.status, valor: valor === undefined ? null : valor, veiculo: m.veiculo, depoisDaEmissao: false, conta: true };
+    var pg = pag.porManifesto[m.manifesto] || null;
+    info.pago = !!(pg && pg.pago); info.notaPaga = pg && pg.pago ? pg.numeroNf : '';
     if (ehCancelado(m.status)) { cancelados++; info.conta = false; return info; }
+    // entra na NF: o que foi escolhido; sem escolha, tudo que ainda não foi pago
+    info.incluido = escolha ? !!escolha[m.manifesto] : !info.pago;
+    if (!info.incluido) { fora++; info.conta = false; return info; }
+    if (info.pago && !(pag.porNota[nota.chave] && pag.porNota[nota.chave][m.manifesto])) jaPagos++;
     var v = valor === null || valor === undefined || valor === '' ? null : Number(valor);
     if (v === null) semValor++; else total += v;
     if (!porDia[x.dia]) porDia[x.dia] = { dia: x.dia, qtd: 0, valor: 0 };
@@ -241,6 +269,7 @@ function conferirNota(nota, manifestos, terceiros, importacoes) {
   else if (dif > 0) { status = 'NF_MAIOR'; resumo = 'A NF cobra ' + moedaBR_(dif) + ' a mais do que os manifestos somam.'; }
   else { status = 'NF_MENOR'; resumo = 'A NF cobra ' + moedaBR_(-dif) + ' a menos do que os manifestos somam.'; }
 
+  if (jaPagos) avisos.push(jaPagos + (jaPagos === 1 ? ' manifesto marcado já consta como pago em outra NF' : ' manifestos marcados já constam como pagos em outra NF') + ': confira para não pagar em dobro.');
   if (!cadastro) avisos.push('O terceiro "' + nota.terceiro + '" não está no cadastro: nenhum manifesto foi associado.');
   if (abertos) avisos.push(abertos + (abertos === 1 ? ' manifesto ainda não foi baixado' : ' manifestos ainda não foram baixados') + ': o total pode mudar.');
   if (semValor && !abertos) avisos.push(semValor + ' manifesto(s) sem ' + tituloCampo(CONFIG.CAMPO_VALOR) + '.');
@@ -250,7 +279,7 @@ function conferirNota(nota, manifestos, terceiros, importacoes) {
   return {
     status: status, resumo: resumo, avisos: avisos, valorNota: nota.valor, total: total, diferenca: dif,
     totalNaEmissao: naEmissao, diferencaNaEmissao: difNaEmissao, qtd: ativos, abertos: abertos, cancelados: cancelados,
-    semValor: semValor, depoisDaEmissao: depois, valorDepoisDaEmissao: valorDepois,
+    semValor: semValor, fora: fora, depoisDaEmissao: depois, valorDepoisDaEmissao: valorDepois,
     diasSemCobertura: semCobertura, porDia: Object.keys(porDia).sort().map(function (k) { porDia[k].valor = arredondar2(porDia[k].valor); return porDia[k]; }),
     manifestos: lista, cadastrado: !!cadastro
   };

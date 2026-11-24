@@ -176,6 +176,9 @@ function testarRegras() {
   var nfsB = 'Número da NFS-e Competência Data e Hora da emissão\n2041 01/11/2026 10/11/2026 08:42:41\nValor Líquido da NFS-e\nR$ 1.250,50';
   var lb = lerTextoNota(nfsB);
   igual('PDF NF: rótulos em linha e valores abaixo', [lb.numero, lb.valor, lb.emissao], ['2041', '1.250,50', '2026-11-10']);
+  var nfsC = 'NÚMERO DA NFS-e COMPETÊNCIA DA NFS-e DATA E HORA DA EMISSÃO DA NFS-e\n118 24/11/2026 24/11/2026 11:28:33\nVALOR TOTAL DA NFS-e VALOR DA OPERAÇÃO / SERVIÇO Desconto Incondicionado\nR$ 0,00 R$ 6.355,00 VALOR LÍQUIDO DA NFS-e R$ 6.355,00 Total do IBS/CBS R$ 0,00';
+  var lc = lerTextoNota(nfsC);
+  igual('PDF NF (OCR de nota nacional): número, valor sem zero, emissão', [lc.numero, lc.valor, lc.emissao, lc.hora], ['118', '6.355,00', '2026-11-24', '11:28']);
   igual('PDF NF: texto vazio não quebra', lerTextoNota('').numero, '');
   igual('PDF NF: terceiro pelo nome no Santri', terceiroNoTexto(nfsA, [{ apelido: 'Carlão', nomeSantri: 'CARLOS JOSE GOMES MELO', ativo: true }, { apelido: 'Outro', nomeSantri: 'FULANO DE TAL', ativo: true }]), 'Carlão');
   igual('PDF NF: nome ambíguo não sugere', terceiroNoTexto(nfsA, [{ apelido: 'Carlão', nomeSantri: 'CARLOS JOSE GOMES MELO' }, { apelido: 'Carlos', nomeSantri: 'CARLOS JOSE GOMES MELO' }]), '');
@@ -214,6 +217,31 @@ function testarRegras() {
   igual('NF sem manifestos', conferirNota(nf13, [], carlao, impSemana).status, 'SEM_MANIFESTOS');
   var aberto = semana.slice(); aberto[3] = man(4, '05/11/2026 08:00:00', '', null, 'Em conferência');
   igual('manifesto aberto avisa', conferirNota(Object.assign({}, nf13, { valor: 4024 }), aberto, carlao, impSemana).avisos.some(function (a) { return a.indexOf('ainda não foi baixado') >= 0; }), true);
+
+  // NF 118 do Francisco: a nota cobre 175162, 175201, 175296 e 175341; o 175144 já foi pago na nota anterior.
+  var fran = [{ apelido: 'Francisco', placas: 'JEU-1045', tipo: 'TRUCK', codigos: '287629', nomeSantri: 'FRANCISCO DAS CHAGAS DE SOUSA SILVA', ativo: true }];
+  var mf = function (num, cad, baixa, valor, status) { return { manifesto: num, empresa: '1 - SIA', cadastro: cad, baixa: baixa, status: status || 'Baixado', adicionalManual: valor, veiculo: 'JEU-1045', codMotorista: '287629' }; };
+  var mansF = [mf(175144, '16/11/2026 09:15:39', '17/11/2026 11:16:04', 1054), mf(175162, '16/11/2026 15:35:28', '18/11/2026 13:32:10', 1440), mf(175201, '17/11/2026 16:34:57', '18/11/2026 09:00:00', 1570), mf(175296, '20/11/2026 13:23:40', '24/11/2026 11:21:18', 2027), mf(175341, '23/11/2026 17:49:43', '', 1318, 'Definido pelo motorista')];
+  var impF = [{ filtros: 'Motorista: 287.629 - X | Empresas: 1 - SIA | Data de cadastro de 01/11/2026 até 24/11/2026' }];
+  var nf118 = normalizarNota({ terceiro: 'Francisco', numero: '118', emissao: '24/11/2026 11:28:33', valor: '6.355,00', inicio: '2026-11-16', fim: '2026-11-24' }).n;
+  var pagAnt = estadoPagamentos([{ manifesto: 175144, pago: 'Sim', nota: 'FRANCISCO-117', numeroNf: '117', registradoEm: '17/11/2026 12:00:00' }]);
+  var cF = conferirNota(nf118, mansF, fran, impF, pagAnt);
+  igual('NF 118: sem escolha, já pago fica fora e o resto bate', [cF.status, cF.total, cF.diferenca, cF.qtd, cF.fora], ['CONFERE', 6355, 0, 4, 1]);
+  igual('NF 118: o pago aparece marcado na lista', cF.manifestos.filter(function (x) { return x.pago; }).map(function (x) { return [x.manifesto, x.notaPaga, x.incluido]; }), [[175144, '117', false]]);
+  var cT = conferirNota(Object.assign({}, nf118, { selecionados: [175144, 175162, 175201, 175296, 175341] }), mansF, fran, impF, pagAnt);
+  igual('NF 118: marcar também o já pago passa a somar e avisa pagamento em dobro', [cT.total, cT.diferenca, cT.avisos.some(function (a) { return a.indexOf('já consta') >= 0 || a.indexOf('já constam') >= 0; })], [7409, -1054, true]);
+  var cS = conferirNota(Object.assign({}, nf118, { selecionados: [175201, 175296] }), mansF, fran, impF, pagAnt);
+  igual('NF 118: só os escolhidos entram', [cS.total, cS.qtd, cS.fora], [3597, 2, 3]);
+  var pagDepois = estadoPagamentos([{ manifesto: 175162, pago: 'Sim', nota: 'FRANCISCO-118', numeroNf: '118' }, { manifesto: 175201, pago: 'Sim', nota: 'FRANCISCO-118', numeroNf: '118' }, { manifesto: 175201, pago: 'Não', nota: '' }]);
+  igual('pagamento: a última linha vale e a NF lembra o que cobriu', [pagDepois.porManifesto[175201].pago, pagDepois.porManifesto[175162].pago, Object.keys(pagDepois.porNota['FRANCISCO-118']).length], [false, true, 2]);
+  var gravadaF = Object.assign({}, nf118, { chave: 'FRANCISCO-118' });
+  igual('NF registrada usa os manifestos que ela cobriu', conferirNota(gravadaF, mansF, fran, impF, pagDepois).manifestos.filter(function (x) { return x.conta; }).map(function (x) { return x.manifesto; }), [175162, 175201]);
+
+  var nf118b = normalizarNota({ terceiro: 'Francisco', numero: '118', emissao: '24/11/2026 11:28:33', valor: '6.355,00', inicio: '2026-11-17', fim: '2026-11-24' }).n;
+  var cSem = conferirNota(nf118b, mansF, fran, impF, pagAnt);
+  igual('período 17/11 a 24/11 sem extras: falta o 175162 (cadastrado dia 16)', [cSem.total, cSem.diferenca], [4915, 1440]);
+  var cExtra = conferirNota(Object.assign({}, nf118b, { extras: [175162] }), mansF, fran, impF, pagAnt);
+  igual('manifesto pedido pelo número entra mesmo fora do período', [cExtra.status, cExtra.total, cExtra.diferenca], ['CONFERE', 6355, 0]);
 
   // Duplicidade e sobreposição
   var gravada = Object.assign({}, nf13, { chave: 'CARLAO-13' });

@@ -243,8 +243,11 @@ function prepararNota_(bruta) {
   if (cad) { r.n.terceiro = cad.apelido; r.n.chave = normalizar(cad.apelido).replace(/ /g, '_') + '-' + r.n.numero; }
   var v = validarNotaContraExistentes(r.n, repoLerNotas_());
   r.erros = r.erros.concat(v.erros); r.avisos = r.avisos.concat(v.avisos);
-  var conferencia = r.n.inicio && r.n.valor ? conferirNota(r.n, repoLerManifestos_(), terceiros, repoLerImportacoes_()) : null;
-  return { n: r.n, erros: r.erros, avisos: r.avisos, conferencia: conferencia };
+  if (Array.isArray(bruta && bruta.extras)) r.n.extras = bruta.extras.map(Number).filter(function (x) { return x > 0; }).slice(0, 200);
+  if (Array.isArray(bruta && bruta.selecionados)) r.n.selecionados = bruta.selecionados.map(Number).filter(function (x) { return x > 0; }).slice(0, 500);
+  var pagamentos = estadoPagamentos(repoLerPagamentos_());
+  var conferencia = r.n.inicio && r.n.valor ? conferirNota(r.n, repoLerManifestos_(), terceiros, repoLerImportacoes_(), pagamentos) : null;
+  return { n: r.n, erros: r.erros, avisos: r.avisos, conferencia: conferencia, pagamentos: repoPagamentosPronto_() };
 }
 
 /** Terceiros ativos (para o formulário) e as notas já registradas, cada uma com a sua conferência. */
@@ -252,12 +255,12 @@ function listarNotas() {
   return api_('listarNotas', function () {
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
     if (!repoNotasPronto_()) return { pronto: false, notas: [], terceiros: [] };
-    var terceiros = repoLerTerceiros_(), manifestos = repoLerManifestos_(), importacoes = repoLerImportacoes_();
+    var terceiros = repoLerTerceiros_(), manifestos = repoLerManifestos_(), importacoes = repoLerImportacoes_(), pagamentos = estadoPagamentos(repoLerPagamentos_());
     var notas = repoLerNotas_().sort(function (a, b) { return chaveDataHora_(b.emissao) < chaveDataHora_(a.emissao) ? -1 : 1; }).slice(0, 200).map(function (n) {
-      return Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes) });
+      return Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes, pagamentos) });
     });
     return {
-      pronto: true, notas: notas, hoje: agoraTexto_('yyyy-MM-dd'),
+      pronto: true, pagamentos: repoPagamentosPronto_(), notas: notas, hoje: agoraTexto_('yyyy-MM-dd'),
       terceiros: terceiros.filter(function (t) { return t.ativo !== false && t.apelido; }).map(function (t) { return { apelido: t.apelido, placas: t.placas }; }),
       campoValor: tituloCampo(CONFIG.CAMPO_VALOR)
     };
@@ -288,12 +291,45 @@ function salvarNota(bruta) {
     try {
       var p = prepararNota_(bruta);
       if (p.erros.length) throw new Error(p.erros.join(' '));
+      if (!repoPagamentosPronto_()) throw new Error('A aba ' + CONFIG.ABA_PAGAMENTOS + ' ainda não existe (ela guarda quais manifestos foram pagos). Rode a função "setup" no editor do Apps Script e tente de novo.');
       var usuario = usuario_();
       var nota = Object.assign({}, p.n, { registradoEm: agoraTexto_(), usuario: usuario });
+      delete nota.selecionados; delete nota.extras;
       repoGravarNota_(nota);
+      // os manifestos que entraram na NF passam a constar como pagos nela
+      var quando = nota.registradoEm;
+      var pagos = p.conferencia ? p.conferencia.manifestos.filter(function (m) { return m.conta; }) : [];
+      repoGravarPagamentos_(pagos.map(function (m) { return { manifesto: m.manifesto, pago: 'Sim', nota: nota.chave, numeroNf: nota.numero, valor: m.valor, registradoEm: quando, usuario: usuario }; }));
       novaVersaoDados_();
       registrarLog_('NOTA REGISTRADA', usuario, JSON.stringify({ chave: nota.chave, valor: nota.valor, periodo: nota.inicio + ' a ' + nota.fim, status: p.conferencia && p.conferencia.status }));
-      return { n: nota, avisos: p.avisos, conferencia: p.conferencia };
+      return { n: nota, avisos: p.avisos, conferencia: conferirNota(nota, repoLerManifestos_(), repoLerTerceiros_(), repoLerImportacoes_(), estadoPagamentos(repoLerPagamentos_())) };
+    } finally {
+      trava.releaseLock();
+    }
+  });
+}
+
+/** Marca manifestos como pagos (opcionalmente numa NF) ou desfaz. Só acrescenta linhas: a trilha fica na aba. */
+function marcarPagamento(manifestos, pago, notaChave) {
+  return api_('marcarPagamento', function () {
+    exigirNotas_();
+    if (!repoPagamentosPronto_()) throw new Error('A aba ' + CONFIG.ABA_PAGAMENTOS + ' ainda não existe. Rode a função "setup" no editor do Apps Script.');
+    var lista = (Array.isArray(manifestos) ? manifestos : []).map(Number).filter(function (x) { return x > 0; }).slice(0, 500);
+    if (!lista.length) throw new Error('Nenhum manifesto informado.');
+    var trava = LockService.getScriptLock();
+    if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
+    try {
+      var nota = pago && notaChave ? repoLerNotas_().filter(function (n) { return n.chave === notaChave; })[0] : null;
+      var porNumero = {};
+      repoLerManifestos_().forEach(function (m) { porNumero[m.manifesto] = m; });
+      var usuario = usuario_(), quando = agoraTexto_();
+      repoGravarPagamentos_(lista.map(function (n) {
+        var m = porNumero[n], v = m ? m[CONFIG.CAMPO_VALOR] : null;
+        return { manifesto: n, pago: pago ? 'Sim' : 'Não', nota: nota ? nota.chave : '', numeroNf: nota ? nota.numero : '', valor: typeof v === 'number' ? v : '', registradoEm: quando, usuario: usuario };
+      }));
+      novaVersaoDados_();
+      registrarLog_(pago ? 'MANIFESTOS PAGOS' : 'PAGAMENTO DESFEITO', usuario, JSON.stringify({ manifestos: lista, nota: nota ? nota.numero : '' }));
+      return { ok: true, manifestos: lista, pago: !!pago };
     } finally {
       trava.releaseLock();
     }
@@ -498,6 +534,8 @@ function auditoriaTerceiro(chave, inicio, fimPedido) {
       var notas = grupo ? notasDoTerceiro_(grupo.apelido, seg, fim, manifestos, terceiros, repoNotasPronto_() ? repoLerNotas_() : [], repoLerImportacoes_()) : [];
       var r = montarAuditoriaTerceiro(semanas, chave, auditoria, notas, { personalizado: pers });
       if (!r) throw new Error('Este terceiro não tem manifestos ' + (pers ? 'no período de ' + isoParaBR(seg) + ' a ' + isoParaBR(fim) : 'na semana de ' + isoParaBR(seg)) + '.');
+      var pag = estadoPagamentos(repoLerPagamentos_());   // quais já foram pagos e em qual NF (entra na chave do cache: toda gravação muda a versão dos dados)
+      r.manifestos.forEach(function (m) { var p = pag.porManifesto[m.manifesto]; m.pago = !!(p && p.pago); m.notaPaga = p && p.pago ? p.numeroNf : ''; });
       r.freteConfigurado = !!auditoria;
       r.lidoEm = agoraTexto_('dd/MM/yyyy HH:mm');
       return r;
