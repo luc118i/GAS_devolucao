@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar;
-  var st = { dados: null };
+  var st = { dados: null, promessa: null };
 
   var ROTULO = {
     CONFERE: ['ok', 'Confere'], CONFERE_NA_EMISSAO: ['ok', 'Confere na emissão'], INCONCLUSIVO: ['aviso', 'Inconclusivo'],
@@ -47,10 +47,11 @@
   // ── lista ────────────────────────────────────────────────────────────────
   function carregar() {
     var lista = limpar($('notasLista')); limpar($('notasAviso'));
+    st.promessa = null;
     if (!SR.cfg) return; // ainda abrindo: o App chama de novo quando a configuração chegar
     if (!SR.cfg.pronto) { lista.appendChild(SR.msg('erro', 'As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.')); return; }
     lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
-    SR.chamar('listarNotas', []).then(function (d) {
+    st.promessa = SR.chamar('listarNotas', []).then(function (d) {
       st.dados = d;
       limpar(lista);
       if (!d.pronto) {
@@ -61,7 +62,7 @@
       $('btnNovaNota').disabled = false;
       if (!d.notas.length) {
         lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nenhuma nota registrada'), h('p', {}, 'Registre a NF do terceiro (número, emissão, valor e a semana que ela cobre) para conferir com os manifestos.'),
-          h('div', { class: 'estado-acoes' }, SR.botao('Registrar NF', 'primario', abrirFormulario))]));
+          h('div', { class: 'estado-acoes' }, SR.botao('Registrar NF', 'primario', function () { abrirFormulario(); }))]));
         return;
       }
       d.notas.forEach(function (n) {
@@ -82,7 +83,7 @@
   // ── formulário ───────────────────────────────────────────────────────────
   function campo(rotulo, el, dica) { return h('label', {}, [rotulo, el, dica ? h('small', { style: 'color: var(--texto-3); font-weight: 400' }, dica) : null]); }
 
-  function abrirFormulario() {
+  function abrirFormulario(pre) {
     var d = st.dados;
     if (!d || !d.pronto) return;
     var sel = h('select', { id: 'nfTerceiro' }, [h('option', { value: '' }, 'Escolha…')].concat(d.terceiros.map(function (t) { return h('option', { value: t.apelido }, t.apelido + (t.placas ? ' · ' + t.placas : '')); })));
@@ -120,7 +121,7 @@
     salvar.addEventListener('click', function () {
       salvar.disabled = true;
       SR.chamar('salvarNota', [lerForm()], 'Registrando…').then(function (r) {
-        mostrar(r, true); SR.toast('NF registrada.'); if (window.SRFrete) SRFrete.esquecer(); carregar();
+        mostrar(r, true); SR.toast('NF registrada.'); if (window.SRFrete) SRFrete.esquecer(); if (window.SRHome) SRHome.esquecerAlertas(); carregar();
       }).catch(function (e) { salvar.disabled = false; limpar(saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
     });
     SR.abrirPainel('Registrar NF', 'A conferência usa o período e o valor informados aqui', [
@@ -134,11 +135,21 @@
       h('div', { style: 'display:flex; gap: var(--e-3); justify-content: flex-end; margin: var(--e-4) 0' }, [conferir, salvar]),
       saida
     ]);
-    f.terceiro.focus();
+    if (pre && pre.terceiro) {   // vindo da página do terceiro: já com o terceiro e a semana
+      f.terceiro.value = pre.terceiro; f.inicio.value = pre.inicio || ''; f.fim.value = pre.fim || '';
+      f.numero.focus();
+    } else f.terceiro.focus();
   }
 
-  $('btnNovaNota').addEventListener('click', abrirFormulario);
+  /** Abre a tela de notas e o formulário de registro, com o terceiro e a semana já escolhidos. */
+  function registrar(terceiro, inicio, fim) {
+    SR.irPara('notas');
+    var p = st.promessa || Promise.resolve();
+    p.then(function () { if (st.dados && st.dados.pronto) abrirFormulario({ terceiro: terceiro, inicio: inicio, fim: fim }); });
+  }
+
+  $('btnNovaNota').addEventListener('click', function () { abrirFormulario(); });
   SR.aoEntrar.notas = carregar;
-  window.SRNotas = { recarregar: carregar };
+  window.SRNotas = { recarregar: carregar, registrar: registrar };
 })();
 </script>

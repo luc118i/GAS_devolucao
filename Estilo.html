@@ -99,6 +99,10 @@
   .marca-divisor { width: 1px; height: 20px; background: var(--borda-forte); flex: none; }
   .marca-nome { font-size: var(--fs-sm); font-weight: 500; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .app-bar-direita { margin-left: auto; display: flex; align-items: center; gap: var(--e-2); }
+  .btn-sync svg { width: 16px; height: 16px; flex: none; }
+  .btn-sync.girando svg { animation: sync-gira 1s linear infinite; }
+  @keyframes sync-gira { to { transform: rotate(360deg); } }
+  @media (max-width: 599px) { .btn-sync .rotulo-sync { display: none; } }
   .perfil { display: inline-flex; align-items: center; gap: var(--e-2); max-width: 280px; padding: 4px 10px 4px 4px; border-radius: var(--r-pilula); background: var(--superficie-afundada); font-size: var(--fs-xs); color: var(--texto-2); }
   .perfil .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--primaria); color: #fff; display: grid; place-items: center; font-weight: 600; font-size: var(--fs-xs); flex: none; }
   .perfil .email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -274,6 +278,9 @@
     padding: var(--e-4); transform-origin: top left; animation: surgir var(--medio) var(--curva);
   }
   .popover h3 { margin: 0 0 var(--e-2); font-size: var(--fs-xs); font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .06em; }
+  .corte-dica { margin: 0 0 var(--e-2); font-size: var(--fs-xs); color: var(--texto-3); }
+  .corte-datas { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); }
+  .corte-datas label { display: grid; gap: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--texto-3); }
   .atalhos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); margin-bottom: var(--e-4); }
   .atalho { min-height: var(--controle); border-radius: var(--r-md); border: 1px solid var(--borda); background: var(--superficie-2); cursor: pointer; font-weight: 500; font-size: var(--fs-sm); color: var(--texto); transition: all var(--rapido); }
   .atalho:hover { border-color: var(--primaria); }
@@ -791,6 +798,17 @@
   /* ════════════════════════════════════════════════════════════════════════
      Controle de terceirizados (manifestos por semana e importação do Santri)
      ════════════════════════════════════════════════════════════════════════ */
+  .app-bar .popover { left: auto; right: 0; transform-origin: top right; }
+  .app-bar .nav-semana .chip-periodo { min-height: 36px; padding-top: 0; padding-bottom: 0; }
+  .app-bar .nav-semana .btn-icone { width: 32px; height: 32px; min-height: 0; }
+  @media (max-width: 899px) { .app-bar .marca-nome, .app-bar .marca-divisor { display: none; } .app-bar .perfil .email { display: none; } }
+  .app-bar .nav-semana.oculto { display: none; }
+  /* No celular o painel vira uma folha sob a barra (a barra é o bloco de referência do "fixed", então ancora no topo, não no rodapé) */
+  @media (max-width: 599px) {
+    .app-bar .popover { position: fixed; top: 60px; bottom: auto; left: var(--gutter); right: var(--gutter); width: auto; max-height: calc(100vh - 76px); overflow: auto; border-radius: var(--r-lg); padding: var(--e-4); animation: surgir var(--medio) var(--curva); }
+    .app-bar .popover::before { display: none; }
+    .app-bar .periodo-wrap, .app-bar .chip-periodo { width: auto; }
+  }
   .nav-semana { display: flex; align-items: center; gap: var(--e-1); flex: 0 1 auto; max-width: 100%; }
   .nav-semana .btn-icone { border: 1px solid var(--borda-forte); background: var(--superficie); flex: none; }
   .nav-semana .btn-icone:hover { border-color: var(--primaria); background: var(--superficie); }
@@ -836,6 +854,19 @@
   .lin.sem-manifesto .lin-nome b, .lin.sem-manifesto .lin-valor { color: var(--texto-3); font-weight: 500; }
   .dir { text-align: right; }
   .lin-nome { min-width: 0; display: grid; line-height: 1.3; }
+  /* linha com aviso: parece uma notificação (faixa colorida, bolinha com o número e a frase do ponto mais grave) */
+  .lin-topo { display: flex; align-items: center; gap: var(--e-2); min-width: 0; }
+  .lin-topo b { min-width: 0; }
+  .lin-nome .notif, .notif { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; animation: notif-entra .35s ease-out; }
+  .lin-nome .notif { color: #fff; font-size: 11px; overflow: visible; }
+  .notif.erro { background: var(--erro); } .notif.aviso { background: var(--aviso); }
+  @keyframes notif-entra { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .lin-nome .lin-aviso { font-weight: 600; }
+  .lin.alerta-erro { background: color-mix(in srgb, var(--erro-fundo) 55%, var(--superficie)); box-shadow: inset 3px 0 0 var(--erro); }
+  .lin.alerta-aviso { background: color-mix(in srgb, var(--aviso-fundo) 55%, var(--superficie)); box-shadow: inset 3px 0 0 var(--aviso); }
+  .lin.alerta-erro:hover { background: var(--erro-fundo); } .lin.alerta-aviso:hover { background: var(--aviso-fundo); }
+  .lin.alerta-erro .lin-aviso { color: var(--erro); } .lin.alerta-aviso .lin-aviso { color: var(--aviso); }
+  @media (prefers-reduced-motion: reduce) { .notif { animation: none; } }
   .lin-nome b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lin-nome span, .lin-meta { font-size: var(--fs-xs); color: var(--texto-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lin-cel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--texto-2); }

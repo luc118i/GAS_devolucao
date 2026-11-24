@@ -7,6 +7,13 @@
   .tr-ponto b { display: block; color: var(--texto); }
   .tr-ponto span { color: var(--texto-2); }
   .tr-ind { margin-bottom: var(--e-4); }
+  /* ponto clicável: leva à tela onde se resolve */
+  .tr-ponto.acao { cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; margin: 0 calc(-1 * var(--e-3)); padding-left: var(--e-3); padding-right: var(--e-3); border-radius: var(--r-sm, 6px); }
+  .tr-ponto.acao:hover, .tr-ponto.acao:focus-visible { background: var(--superficie-2); }
+  .tr-ponto .ir { align-self: center; color: var(--primaria); font-weight: 600; white-space: nowrap; font-size: var(--fs-sm); }
+  .tr-filtro { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); flex-wrap: wrap; margin-bottom: var(--e-3); padding: 8px 12px; background: var(--primaria-suave); border-radius: var(--r-sm, 6px); font-size: var(--fs-sm); }
+  @keyframes tr-pisca { from { box-shadow: 0 0 0 3px #B45F06; } to { box-shadow: 0 0 0 0 transparent; } }
+  .tr-destaque { animation: tr-pisca 1.6s ease-out; }
   .tr-man-num { font-weight: 700; }
   .tr-linha { cursor: pointer; }
   .tr-linha td:first-child, .tr-linha td:nth-child(2) { white-space: nowrap; }
@@ -30,20 +37,45 @@
   .tr-dl > div { display: flex; justify-content: space-between; gap: var(--e-3); }
   .tr-dl dt { color: var(--texto-3); }
   .tr-dl dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  /* calendário de entregas: um mês por vez, semanas em linhas (segunda a domingo) */
+  .tr-cal-topo { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); margin-bottom: var(--e-3); }
+  .tr-cal-topo h3 { margin: 0; font-size: 1rem; }
+  .tr-cal-nav { display: inline-flex; gap: 6px; }
+  .tr-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 760px; }
+  .tr-cal-sem { text-align: center; font-size: var(--fs-xs); color: var(--texto-3); font-weight: 600; padding-bottom: 2px; }
+  .tr-cal-c { min-height: 58px; padding: 6px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--superficie); text-align: left; font: inherit; color: var(--texto); display: flex; flex-direction: column; justify-content: space-between; }
+  .tr-cal-c .dia { font-size: var(--fs-xs); color: var(--texto-3); }
+  .tr-cal-c .qtd { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; line-height: 1; }
+  .tr-cal-c .qtd small { display: block; font-size: 10px; font-weight: 500; opacity: .8; margin-top: 2px; }
+  .tr-cal-c.fora { background: var(--superficie-2); border-style: dashed; color: var(--texto-3); }
+  .tr-cal-c.n1 { background: color-mix(in srgb, var(--primaria) 12%, var(--superficie)); }
+  .tr-cal-c.n2 { background: color-mix(in srgb, var(--primaria) 28%, var(--superficie)); }
+  .tr-cal-c.n3 { background: color-mix(in srgb, var(--primaria) 60%, var(--superficie)); color: #fff; }
+  .tr-cal-c.n4 { background: var(--primaria); color: #fff; }
+  .tr-cal-c.n3 .dia, .tr-cal-c.n4 .dia { color: rgba(255, 255, 255, .8); }
+  .tr-cal-c.semana { box-shadow: 0 0 0 2px #B45F06; border-color: transparent; }
+  button.tr-cal-c { cursor: pointer; }
+  button.tr-cal-c:hover { outline: 2px solid var(--texto-3); outline-offset: 1px; }
+  .tr-cal-rodape { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); flex-wrap: wrap; margin-top: var(--e-3); font-size: var(--fs-xs); color: var(--texto-3); }
+  .tr-cal-legenda { display: inline-flex; align-items: center; gap: 3px; }
+  .tr-cal-legenda i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--borda); display: inline-block; }
+  .tr-cal-legenda i.n1 { background: color-mix(in srgb, var(--primaria) 12%, var(--superficie)); } .tr-cal-legenda i.n2 { background: color-mix(in srgb, var(--primaria) 28%, var(--superficie)); }
+  .tr-cal-legenda i.n3 { background: color-mix(in srgb, var(--primaria) 60%, var(--superficie)); } .tr-cal-legenda i.n4 { background: var(--primaria); }
+  @media (max-width: 640px) { .tr-cal { gap: 2px; } .tr-cal-c { min-height: 46px; padding: 4px; } .tr-cal-c .qtd small { display: none; } }
   @media (max-width: 640px) { .tr-hist-linha { grid-template-columns: 84px minmax(0, 1fr); } .tr-hist-linha .num { grid-column: 1 / -1; text-align: left; } }
 </style>
 <script>
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar, moeda = SR.moeda;
-  var st = { atual: null, fila: [], carga: 0, rolagem: 0 };
+  var st = { atual: null, fila: [], carga: 0, rolagem: 0, filtro: null, dados: null };
   var memo = {};   // reabrir um terceiro já visto não chama o servidor; esquecida quando a base muda
 
   function esquecer() { memo = {}; }
-  function chaveMemo(chave, inicio) { return chave + '@' + inicio; }
-  function buscar(chave, inicio) {
-    var k = chaveMemo(chave, inicio);
-    if (!memo[k]) memo[k] = SR.chamar('auditoriaTerceiro', [chave, inicio]).catch(function (e) { delete memo[k]; throw e; });
+  function chaveMemo(chave, inicio, fim) { return chave + '@' + inicio + (fim ? '..' + fim : ''); }
+  function buscar(chave, inicio, fim) {
+    var k = chaveMemo(chave, inicio, fim);
+    if (!memo[k]) memo[k] = SR.chamar('auditoriaTerceiro', [chave, inicio, fim || '']).catch(function (e) { delete memo[k]; throw e; });
     return memo[k];
   }
 
@@ -77,9 +109,41 @@
       h('div', { class: 'ds-veredito-topo' }, [SR.selo(v.nivel === 'ok' ? 'ok' : v.nivel, v.nivel === 'erro' ? 'Problema' : v.nivel === 'aviso' ? 'Revisar' : 'Sem pendência')]),
       h('p', { class: 'ds-resumo' }, v.texto),
       d.pontos.length ? h('div', { class: 'tr-pontos' }, d.pontos.map(function (p) {
-        return h('div', { class: 'tr-ponto' }, [SR.selo(tom(p.nivel), p.nivel === 'erro' ? 'Problema' : p.nivel === 'aviso' ? 'Revisar' : 'Info'), h('div', {}, [h('b', {}, p.titulo), h('span', {}, p.texto)])]);
+        var corpo = [SR.selo(tom(p.nivel), p.nivel === 'erro' ? 'Problema' : p.nivel === 'aviso' ? 'Revisar' : 'Info'), h('div', {}, [h('b', {}, p.titulo), h('span', {}, p.texto)])];
+        if (!p.acao) return h('div', { class: 'tr-ponto' }, corpo);
+        corpo.push(h('span', { class: 'ir' }, (p.acao.rotulo || 'Abrir') + ' ›'));
+        var ir = function () { executarAcao(d, p.acao); };
+        return h('div', { class: 'tr-ponto acao', role: 'button', tabindex: '0', title: p.acao.rotulo || 'Abrir', onclick: ir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ir(); } } }, corpo);
       })) : null
     ]);
+  }
+
+  /** Leva a pessoa à tela onde o ponto se resolve. */
+  function executarAcao(d, a) {
+    if (a.tipo === 'dossie' && window.SRFrete) {
+      var volta = function () { SR.irPara('terceiro'); var y = st.rolagemPagina || 0; setTimeout(function () { window.scrollTo(0, y); }, 0); };
+      st.rolagemPagina = window.scrollY;
+      SRFrete.dossie(a.manifestos[0], a.manifestos, volta);
+    } else if (a.tipo === 'filtro') {
+      st.filtro = { manifestos: a.manifestos, rotulo: a.rotulo };
+      refazerManifestos(d);
+      destacar($('trManifestos'));
+    } else if (a.tipo === 'ancora') {
+      destacar($('tr-' + a.alvo));
+    } else if (a.tipo === 'notas') {
+      SR.irPara('notas');
+    } else if (a.tipo === 'registrarNota' && window.SRNotas) {
+      SRNotas.registrar(a.terceiro, a.inicio, a.fim);
+    }
+  }
+  function destacar(el) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.remove('tr-destaque'); void el.offsetWidth; el.classList.add('tr-destaque');
+  }
+  function refazerManifestos(d) {
+    var antigo = $('trManifestos');
+    if (antigo) antigo.parentNode.replaceChild(blocoManifestos(d), antigo);
   }
 
   function origemTexto(m) {
@@ -92,7 +156,8 @@
     var temFrete = !!d.frete;
     var cab = [h('th', {}, 'Manifesto'), h('th', {}, 'Situação'), h('th', {}, 'Cadastro'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, SR.cfg.rotuloValor)];
     if (temFrete) cab.push(h('th', { class: 'dir' }, 'Frete pago'), h('th', {}, 'Conferência do frete'));
-    var corpo = d.manifestos.map(function (m) {
+    var visiveis = st.filtro ? d.manifestos.filter(function (m) { return st.filtro.manifestos.indexOf(m.manifesto) >= 0; }) : d.manifestos;
+    var corpo = visiveis.map(function (m) {
       var f = m.frete;
       var cel = [
         h('td', {}, [h('span', { class: 'tr-man-num', title: origemTexto(m) }, m.manifesto), h('small', { title: m.motorista || '' }, m.veiculo || 'sem placa')]),
@@ -105,10 +170,12 @@
         cel.push(h('td', { class: 'dir' }, f && f.valorPago !== null ? [moeda(f.valorPago), f.acrescimo ? h('small', {}, '+' + moeda(f.acrescimo) + ' acima') : null] : '—'));
         cel.push(h('td', {}, f ? SR.selo(f.nivel, f.rotulo) : SR.selo('neutro', 'Sem frete a conferir')));
       }
-      return h('tr', { class: 'tr-linha', title: 'Abrir o dossiê do manifesto ' + m.manifesto, onclick: function () { if (window.SRFrete) SRFrete.dossie(m.manifesto); } }, cel);
+      return h('tr', { class: 'tr-linha', title: 'Abrir o dossiê do manifesto ' + m.manifesto, onclick: function () { if (window.SRFrete) { st.rolagemPagina = window.scrollY; SRFrete.dossie(m.manifesto, visiveis.map(function (x) { return x.manifesto; }), function () { SR.irPara('terceiro'); var y = st.rolagemPagina || 0; setTimeout(function () { window.scrollTo(0, y); }, 0); }); } } }, cel);
     });
-    return h('section', { class: 'ds-cartao' }, [
-      h('div', { class: 'ds-cartao-topo' }, [h('h2', {}, 'Manifestos da semana (' + d.manifestos.length + ')'), h('span', { class: 'fr-alerta' }, 'Clique numa linha para abrir o dossiê do manifesto')]),
+    return h('section', { class: 'ds-cartao', id: 'trManifestos' }, [
+      h('div', { class: 'ds-cartao-topo' }, [h('h2', {}, 'Manifestos da semana (' + (st.filtro ? visiveis.length + ' de ' : '') + d.manifestos.length + ')'), h('span', { class: 'fr-alerta' }, 'Clique numa linha para abrir o dossiê do manifesto')]),
+      st.filtro ? h('div', { class: 'tr-filtro' }, [h('span', {}, 'Mostrando só ' + SR.plural(visiveis.length, 'manifesto', 'manifestos') + ' deste aviso.'),
+        SR.botao('Mostrar todos', 'leve', function () { st.filtro = null; refazerManifestos(d); })]) : null,
       h('div', { class: 'fr-rolagem' }, h('table', { class: 'fr-tab ds-tab' }, [h('thead', {}, h('tr', {}, cab)), h('tbody', {}, corpo)])),
       temFrete ? null : h('p', { class: 'fr-alerta' }, 'A planilha de frete ainda não está configurada: a conferência do frete aparece depois da primeira sincronização.')
     ]);
@@ -125,7 +192,49 @@
       var pode = !s.atual && s.qtd > 0;
       return h(pode ? 'button' : 'div', pode ? { type: 'button', class: 'tr-hist-linha', title: 'Ver este terceiro nessa semana', onclick: function () { abrir(d.terceiro.chave, s.inicio, st.fila); } } : { class: 'tr-hist-linha' + (s.atual ? ' atual' : '') }, conteudo);
     });
-    return cartao('Evolução semanal', [h('div', { class: 'tr-hist' }, linhas), h('p', { class: 'fr-alerta' }, 'Valor a pagar do Santri nas últimas semanas. Clique numa semana para ver o terceiro nela.')]);
+    var c = cartao('Evolução semanal', [h('div', { class: 'tr-hist' }, linhas), h('p', { class: 'fr-alerta' }, 'Valor a pagar do Santri nas últimas semanas. Clique numa semana para ver o terceiro nela.')]);
+    c.id = 'tr-evolucao';
+    return c;
+  }
+
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  function nivelCal(n, max) { return !n ? 0 : Math.min(4, Math.max(1, Math.ceil(n / max * 4))); }
+  function deslocarMes(ym, n) { var a = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1 + n; a += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return a + '-' + (m < 9 ? '0' : '') + (m + 1); }
+
+  /** Calendário do mês com as entregas de cada dia. Clicar num dia com entregas abre a semana dele. */
+  function blocoCalendario(d) {
+    var cal = d.calendario, porDia = {};
+    cal.dias.forEach(function (x) { porDia[x.d] = x; });
+    var max = cal.maxEntregas || 1, seg = d.semana.inicio, fim = d.semana.fim;
+    var primeiro = cal.inicio.slice(0, 7), ultimo = cal.fim.slice(0, 7), mes = seg.slice(0, 7);
+    var corpo = h('div', {}), titulo = h('h3', {});
+    var ant = h('button', { type: 'button', class: 'btn leve', 'aria-label': 'Mês anterior', onclick: function () { mes = deslocarMes(mes, -1); desenharMes(); } }, '‹');
+    var prox = h('button', { type: 'button', class: 'btn leve', 'aria-label': 'Próximo mês', onclick: function () { mes = deslocarMes(mes, 1); desenharMes(); } }, '›');
+
+    function desenharMes() {
+      titulo.textContent = MESES[+mes.slice(5, 7) - 1].replace(/^./, function (c) { return c.toUpperCase(); }) + ' de ' + mes.slice(0, 4);
+      ant.disabled = mes <= primeiro; prox.disabled = mes >= ultimo;
+      var grade = h('div', { class: 'tr-cal' });
+      ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].forEach(function (t) { grade.appendChild(h('div', { class: 'tr-cal-sem' }, t)); });
+      var proximoMes = deslocarMes(mes, 1) + '-01', total = 0, dias = 0;
+      for (var iso = SR.segunda(mes + '-01'); iso < proximoMes; iso = SR.somarDias(iso, 1)) {
+        var doMes = iso.slice(0, 7) === mes, x = doMes ? porDia[iso] : null, n = x ? x.entregas : 0;
+        if (x) { total += n; dias++; }
+        var fora = !doMes || iso < cal.inicio || iso > cal.fim;
+        var dica = SR.dataBr(iso) + ': ' + (x ? SR.plural(n, 'entrega', 'entregas') + ' em ' + SR.plural(x.manifestos, 'manifesto', 'manifestos') : 'sem manifestos');
+        var props = { class: 'tr-cal-c' + (fora ? ' fora' : ' n' + nivelCal(n, max)) + (iso >= seg && iso <= fim && doMes ? ' semana' : ''), title: dica, 'aria-label': dica };
+        if (x) { props.type = 'button'; props.onclick = (function (dia) { return function () { abrir(d.terceiro.chave, dia, st.fila); }; })(iso); }
+        grade.appendChild(h(x ? 'button' : 'div', props, [h('span', { class: 'dia' }, String(+iso.slice(8, 10))), x ? h('span', { class: 'qtd' }, [String(n), h('small', {}, n === 1 ? 'entrega' : 'entregas')]) : null]));
+      }
+      limpar(corpo).appendChild(grade);
+      corpo.appendChild(h('div', { class: 'tr-cal-rodape' }, [
+        h('span', {}, SR.plural(total, 'entrega', 'entregas') + ' em ' + SR.plural(dias, 'dia', 'dias') + ' neste mês · contorno laranja = semana em análise · clique num dia para abrir a semana'),
+        h('span', { class: 'tr-cal-legenda' }, ['menos ', h('i'), h('i', { class: 'n1' }), h('i', { class: 'n2' }), h('i', { class: 'n3' }), h('i', { class: 'n4' }), ' mais'])
+      ]));
+    }
+
+    desenharMes();
+    return cartao('Entregas por dia', [h('div', { class: 'tr-cal-topo' }, [titulo, h('span', { class: 'tr-cal-nav' }, [ant, prox])]), corpo]);
   }
 
   function blocoFrete(d) {
@@ -161,11 +270,13 @@
 
   // ── página ───────────────────────────────────────────────────────────────
   function desenhar(d) {
-    var c = limpar($('trConteudo')), t = d.terceiro;
+    var c = limpar($('trConteudo')), t = d.terceiro; st.dados = d;
     c.appendChild(h('div', { class: 'ds-topo' }, [h('div', {}, [h('h1', {}, t.apelido),
-      h('p', {}, ['Semana de ' + SR.faixa(d.semana.inicio, d.semana.fim), t.tipo ? ' · ' + t.tipo : '', t.placas.length ? ' · ' + t.placas.join(' / ') : '', ' · lido em ' + d.lidoEm])])]));
+      h('p', {}, [(d.semana.personalizado ? 'Período de ' : 'Semana de ') + SR.faixa(d.semana.inicio, d.semana.fim), t.tipo ? ' · ' + t.tipo : '', t.placas.length ? ' · ' + t.placas.join(' / ') : '', ' · lido em ' + d.lidoEm])]),
+      h('div', {}, SR.botao('Gerar relatório para a nota', 'leve', function () { if (window.SRRelatorio) SRRelatorio.abrir(st.dados); }))]));
     c.appendChild(blocoVeredito(d));
     c.appendChild(blocoIndicadores(d));
+    if (d.calendario) c.appendChild(blocoCalendario(d));
     var lateral = [blocoFrete(d), blocoNotas(d), blocoCadastro(d)].filter(Boolean);
     c.appendChild(h('div', { class: 'ds-grade' }, [h('div', { class: 'ds-principal' }, [blocoManifestos(d), blocoHistorico(d)]), h('aside', { class: 'ds-lateral' }, lateral)]));
   }
@@ -180,22 +291,22 @@
   }
   function vizinho(passo) {
     var pos = posicao() + passo;
-    if (pos >= 0 && pos < st.fila.length) abrir(st.fila[pos].chave, st.fila[pos].inicio, st.fila, st.fila[pos].nome);
+    if (pos >= 0 && pos < st.fila.length) abrir(st.fila[pos].chave, st.atual.inicio, st.fila, st.fila[pos].nome, st.atual.fim);   // o vizinho é visto no mesmo período
   }
 
   /** Abre a página do terceiro. `fila` = [{chave, inicio, nome}] dos terceiros da lista de onde se veio (anterior/próximo). */
-  function abrir(chave, inicio, fila, nome) {
+  function abrir(chave, inicio, fila, nome, fim) {
     if ($('viewTerceiro').classList.contains('oculto')) st.rolagem = window.scrollY;
-    st.atual = { chave: chave, inicio: inicio };
+    st.atual = { chave: chave, inicio: inicio, fim: fim || '' }; st.filtro = null;
     if (fila) st.fila = fila;
     var minha = ++st.carga;
     var c = limpar($('trConteudo'));
     var rotulo = nome || ((st.fila.filter(function (x) { return x.chave === chave; })[0] || {}).nome) || 'Carregando…';
-    c.appendChild(h('div', { class: 'ds-topo' }, [h('div', {}, [h('h1', {}, rotulo), h('p', {}, 'Semana de ' + SR.faixa(inicio, SR.somarDias(inicio, 6)))])]));
+    c.appendChild(h('div', { class: 'ds-topo' }, [h('div', {}, [h('h1', {}, rotulo), h('p', {}, (fim ? 'Período de ' : 'Semana de ') + SR.faixa(inicio, fim || SR.somarDias(inicio, 6)))])]));
     c.appendChild(h('div', { class: 'fr-esq' }, [h('div', { class: 'barra-esq', style: 'width:60%' }), h('div', { class: 'barra-esq', style: 'width:90%' }), h('div', { class: 'barra-esq', style: 'width:75%' }), h('div', { class: 'barra-esq', style: 'width:40%' })]));
     SR.irPara('terceiro'); atualizarNavegacao();
     window.scrollTo(0, 0);
-    buscar(chave, inicio).then(function (d) {
+    buscar(chave, inicio, fim).then(function (d) {
       if (minha !== st.carga) return;
       desenhar(d); window.scrollTo(0, 0);
     }).catch(function (e) {
@@ -217,6 +328,8 @@
     if (ev.key === 'ArrowLeft') vizinho(-1); else if (ev.key === 'ArrowRight') vizinho(1);
   });
   SR.aoEntrar.terceiro = function () { if (!st.atual) SR.irPara('home', true); };
-  window.SRTerceiro = { abrir: abrir, esquecer: esquecer };
+  /** Refaz a página do terceiro aberta (depois de uma sincronização que mudou os dados). */
+  function recarregar() { esquecer(); if (st.atual) abrir(st.atual.chave, st.atual.inicio, st.fila, undefined, st.atual.fim); }
+  window.SRTerceiro = { abrir: abrir, esquecer: esquecer, recarregar: recarregar };
 })();
 </script>

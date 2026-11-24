@@ -296,6 +296,22 @@ function semanasDoPeriodo(de, ate) {
 }
 
 /**
+ * Totais por terceiro num período qualquer (data de corte): de `de` até `ate`, pela Data de cadastro do manifesto, sem seguir
+ * a semana de segunda a domingo. Ex.: pagamento de quinta até a segunda seguinte. Devolve uma "semana" só, com inicio = de e fim = ate,
+ * no mesmo formato de resumirSemanas (as telas tratam igual).
+ */
+function resumirPeriodo(manifestos, terceiros, de, ate, comAusentes) {
+  var sem = segundaDaSemana(de);
+  var dentro = manifestos.filter(function (m) {
+    var d = dataHoraBR(m.cadastro);
+    return d && !d.invalida && d.iso >= de && d.iso <= ate;
+  }).map(function (m) { return Object.assign({}, m, { semana: sem }); });   // todos viram "da mesma semana": o corte é pela data, não pela semana
+  var s = resumirSemanas(dentro, terceiros, sem, sem, comAusentes)[0];
+  s.inicio = de; s.fim = ate;
+  return s;
+}
+
+/**
  * Totais por semana (segunda a domingo, pela Data de cadastro) e por terceiro.
  * O valor da semana é a soma do Adicional manual dos manifestos não cancelados:
  * é o número que hoje é digitado em "Semana N / Valor" na aba do mês.

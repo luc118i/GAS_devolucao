@@ -6,6 +6,8 @@
 
 /** Quantas semanas anteriores entram na comparação. */
 var SEMANAS_HISTORICO_TERCEIRO = 8;
+/** Quantas semanas o calendário de entregas mostra (a semana em análise é a última). */
+var SEMANAS_CALENDARIO_TERCEIRO = 26;
 /** Variação do valor da semana, contra a média das anteriores, a partir da qual vale olhar (em %). */
 var VARIACAO_ATENCAO_TERCEIRO = 30;
 
@@ -14,9 +16,11 @@ var VARIACAO_ATENCAO_TERCEIRO = 30;
  * @param {string} chave       chave do grupo do terceiro (g.chave)
  * @param {Object|null} auditoria  saída de auditarFretePeriodo da semana (null = frete não configurado)
  * @param {Object[]} notas     [{numero, emissao, valor, inicio, fim, arquivo, conferencia}] que tocam a semana
+ * @param {{personalizado: boolean}} [opcoes] personalizado = a última "semana" é um período de corte (não tem 7 dias): não compara com a média semanal
  * @return {Object|null} null se o terceiro não tem manifestos na semana
  */
-function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
+function montarAuditoriaTerceiro(semanas, chave, auditoria, notas, opcoes) {
+  var personalizado = !!(opcoes && opcoes.personalizado);
   var atual = semanas[semanas.length - 1];
   var grupoDe = function (s) { return s.linhas.filter(function (g) { return g.chave === chave; })[0] || null; };
   var g = atual ? grupoDe(atual) : null;
@@ -67,7 +71,28 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
     frete.diferencaSantri = arredondar2(frete.pagoComparavel - frete.santriComparavel);
   }
 
+  // ── calendário: entregas por dia (data de cadastro), em todas as semanas recebidas ──
+  var porDia = {}, totalCal = 0, maxCal = 0;
+  semanas.forEach(function (s) {
+    var x = grupoDe(s);
+    if (!x) return;
+    x.manifestos.forEach(function (m) {
+      if (ehCancelado(m.status)) return;
+      var r = dataHoraBR(m.cadastro);
+      if (!r || r.invalida) return;
+      var d = porDia[r.iso] || (porDia[r.iso] = { d: r.iso, entregas: 0, manifestos: 0 });
+      d.manifestos++;
+      if (typeof m.entregas === 'number') d.entregas += m.entregas;
+    });
+  });
+  var dias = Object.keys(porDia).sort().map(function (k) {
+    totalCal += porDia[k].entregas; maxCal = Math.max(maxCal, porDia[k].entregas);
+    return porDia[k];
+  });
+  var calendario = { inicio: semanas[0].inicio, fim: atual.fim, dias: dias, totalEntregas: totalCal, maxEntregas: maxCal };
+
   // ── histórico: as semanas anteriores deste terceiro ──
+  semanas = semanas.slice(-(SEMANAS_HISTORICO_TERCEIRO + 1));
   var historico = semanas.map(function (s) {
     var x = grupoDe(s);
     return { inicio: s.inicio, fim: s.fim, qtd: x ? x.qtd - x.cancelados : 0, valor: x ? x.valor : 0, abertos: x ? x.abertos : 0, atual: s === atual };
@@ -81,6 +106,8 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
     variacao: anteriores.length && soma > 0 ? Math.round((g.valor - soma / anteriores.length) / (soma / anteriores.length) * 1000) / 10 : null
   };
 
+  if (personalizado) comparativo.variacao = null;   // período de corte não tem 7 dias: comparar com a média semanal enganaria
+
   // ── notas fiscais que cobrem a semana ──
   var listaNotas = (notas || []).map(function (n) {
     var c = n.conferencia || {};
@@ -89,27 +116,42 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
 
   // ── pontos de atenção ──
   var pontos = [];
-  var ponto = function (nivel, titulo, texto) { pontos.push({ nivel: nivel, titulo: titulo, texto: texto }); };
+  // Cada ponto pode trazer uma `acao`: para onde a tela leva quem clica (filtrar a lista, abrir o dossiê, ir às notas...).
+  var ponto = function (nivel, titulo, texto, acao) { pontos.push({ nivel: nivel, titulo: titulo, texto: texto, acao: acao || null }); };
+  var validosM = g.manifestos.filter(function (m) { return !ehCancelado(m.status); });
+  var numeros = function (lista) { return lista.map(function (m) { return m.manifesto; }); };
+  var doFrete = function (teste) { return numeros(validosM.filter(function (m) { return itemDe[m.manifesto] && teste(itemDe[m.manifesto]); })); };
+  var verLista = function (nums, rotulo) { return nums.length ? { tipo: 'filtro', manifestos: nums, rotulo: rotulo } : null; };
+  var abrirDossie = function (nums) { return nums.length ? { tipo: 'dossie', manifestos: nums, rotulo: nums.length === 1 ? 'Abrir o manifesto' : 'Abrir os ' + nums.length + ' manifestos' } : null; };
   if (!g.cadastrado) ponto('aviso', 'Fora do cadastro de terceiros', 'Estes manifestos não estão ligados a nenhum terceiro cadastrado (placa ou código do motorista desconhecidos).');
-  if (g.abertos) ponto('aviso', g.abertos === 1 ? '1 manifesto em aberto' : g.abertos + ' manifestos em aberto', 'Ainda não foram baixados no Santri: o valor a pagar da semana pode mudar.');
-  if (g.semValor && !g.abertos) ponto('aviso', 'Manifesto sem valor a pagar', g.semValor + ' manifesto(s) finalizado(s) sem Adicional manual no Santri.');
+  if (g.abertos) ponto('aviso', g.abertos === 1 ? '1 manifesto em aberto' : g.abertos + ' manifestos em aberto', 'Ainda não foram baixados no Santri: o valor a pagar da semana pode mudar.',
+    verLista(numeros(validosM.filter(function (m) { return !ehBaixado(m.status); })), 'Ver na lista'));
+  if (g.semValor && !g.abertos) ponto('aviso', 'Manifesto sem valor a pagar', g.semValor + ' manifesto(s) finalizado(s) sem Adicional manual no Santri.',
+    verLista(numeros(validosM.filter(function (m) { return m.valor === null || m.valor === undefined || m.valor === 0; })), 'Ver na lista'));
   if (g.placas.length > 1) ponto('info', 'Mais de uma placa na semana', g.placas.join(' / ') + '. Confirme se são todos veículos deste terceiro.');
-  if (g.cancelados) ponto('info', g.cancelados === 1 ? '1 manifesto cancelado' : g.cancelados + ' manifestos cancelados', 'Não entram no valor da semana.');
+  if (g.cancelados) ponto('info', g.cancelados === 1 ? '1 manifesto cancelado' : g.cancelados + ' manifestos cancelados', 'Não entram no valor da semana.',
+    verLista(numeros(g.manifestos.filter(function (m) { return ehCancelado(m.status); })), 'Ver na lista'));
   if (comparativo.variacao !== null && Math.abs(comparativo.variacao) >= VARIACAO_ATENCAO_TERCEIRO) {
     ponto('aviso', 'Valor da semana fora do padrão', 'O valor da semana está ' + Math.abs(comparativo.variacao).toLocaleString('pt-BR') + '% ' + (comparativo.variacao > 0 ? 'acima' : 'abaixo') +
-      ' da média das ' + comparativo.semanasBase + ' semanas anteriores (' + moedaBR_(comparativo.mediaValor) + ').');
+      ' da média das ' + comparativo.semanasBase + ' semanas anteriores (' + moedaBR_(comparativo.mediaValor) + ').',
+      { tipo: 'ancora', alvo: 'evolucao', rotulo: 'Ver a evolução' });
   }
   if (frete) {
-    if (frete.erros) ponto('erro', frete.erros === 1 ? '1 manifesto com problema no frete' : frete.erros + ' manifestos com problema no frete', 'Veja a conferência de cada manifesto abaixo.');
-    if (frete.avisos) ponto('aviso', frete.avisos === 1 ? '1 manifesto do frete para revisar' : frete.avisos + ' manifestos do frete para revisar', 'Veja a conferência de cada manifesto abaixo.');
-    if (frete.acrescimoSemMotivo) ponto('erro', 'Acréscimo sem motivo', moedaBR_(frete.acrescimoSemMotivo) + ' pagos acima da tabela sem nenhuma justificativa escrita.');
-    if (frete.comparados && Math.abs(frete.diferencaSantri) >= 0.01) ponto('erro', 'Pago diferente do Santri', 'Nos manifestos comparáveis, o frete pago foi ' + moedaBR_(Math.abs(frete.diferencaSantri)) + (frete.diferencaSantri > 0 ? ' a mais' : ' a menos') + ' que o Adicional manual do Santri.');
+    if (frete.erros) ponto('erro', frete.erros === 1 ? '1 manifesto com problema no frete' : frete.erros + ' manifestos com problema no frete', 'Veja a conferência de cada manifesto abaixo.',
+      abrirDossie(doFrete(function (a) { return a.nivel === 'erro'; })));
+    if (frete.avisos) ponto('aviso', frete.avisos === 1 ? '1 manifesto do frete para revisar' : frete.avisos + ' manifestos do frete para revisar', 'Veja a conferência de cada manifesto abaixo.',
+      abrirDossie(doFrete(function (a) { return a.nivel === 'aviso'; })));
+    if (frete.acrescimoSemMotivo) ponto('erro', 'Acréscimo sem motivo', moedaBR_(frete.acrescimoSemMotivo) + ' pagos acima da tabela sem nenhuma justificativa escrita.',
+      abrirDossie(doFrete(function (a) { return a.status === 'ACRESCIMO_SEM_MOTIVO'; })));
+    if (frete.comparados && Math.abs(frete.diferencaSantri) >= 0.01) ponto('erro', 'Pago diferente do Santri', 'Nos manifestos comparáveis, o frete pago foi ' + moedaBR_(Math.abs(frete.diferencaSantri)) + (frete.diferencaSantri > 0 ? ' a mais' : ' a menos') + ' que o Adicional manual do Santri.',
+      abrirDossie(doFrete(function (a) { return a.valorSantri !== null && a.valorSantri !== undefined && a.valorPago !== null && Math.abs(a.valorPago - a.valorSantri) >= 0.01; })));
   }
   listaNotas.forEach(function (n) {
-    if (n.status === 'NF_MAIOR' || n.status === 'NF_MENOR') ponto('erro', 'NF ' + n.numero + ' não bate', n.resumo);
-    else if (n.status === 'INCONCLUSIVO') ponto('aviso', 'NF ' + n.numero + ' inconclusiva', n.resumo);
+    if (n.status === 'NF_MAIOR' || n.status === 'NF_MENOR') ponto('erro', 'NF ' + n.numero + ' não bate', n.resumo, { tipo: 'notas', rotulo: 'Ver as notas fiscais' });
+    else if (n.status === 'INCONCLUSIVO') ponto('aviso', 'NF ' + n.numero + ' inconclusiva', n.resumo, { tipo: 'notas', rotulo: 'Ver as notas fiscais' });
   });
-  if (!listaNotas.length && validos) ponto('info', 'Sem nota fiscal registrada', 'Nenhuma NF registrada cobre esta semana para este terceiro.');
+  if (!listaNotas.length && validos) ponto('info', 'Sem nota fiscal registrada', 'Nenhuma NF registrada cobre esta semana para este terceiro.',
+    { tipo: 'registrarNota', terceiro: g.apelido, inicio: atual.inicio, fim: atual.fim, rotulo: 'Registrar a NF' });
 
   var nivel = pontos.some(function (p) { return p.nivel === 'erro'; }) ? 'erro' : pontos.some(function (p) { return p.nivel === 'aviso'; }) ? 'aviso' : 'ok';
   var nErro = pontos.filter(function (p) { return p.nivel === 'erro'; }).length, nAviso = pontos.filter(function (p) { return p.nivel === 'aviso'; }).length;
@@ -118,7 +160,7 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
 
   return {
     terceiro: { apelido: g.apelido, chave: g.chave, tipo: g.tipo, cadastrado: g.cadastrado, placas: g.placas, motoristas: g.motoristas },
-    semana: { inicio: atual.inicio, fim: atual.fim },
+    semana: { inicio: atual.inicio, fim: atual.fim, personalizado: personalizado },
     resumo: {
       qtd: g.qtd, validos: validos, valor: g.valor, abertos: g.abertos, cancelados: g.cancelados, semValor: g.semValor,
       entregas: comEntrega ? entregas : null, enderecos: comEntrega ? enderecos : null,
@@ -126,6 +168,6 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas) {
       valorPorEntrega: entregas ? arredondar2(g.valor / entregas) : null
     },
     veredito: { nivel: nivel, texto: resumo },
-    pontos: pontos, manifestos: manifestos, frete: frete, historico: historico, comparativo: comparativo, notas: listaNotas
+    pontos: pontos, manifestos: manifestos, frete: frete, calendario: calendario, historico: historico, comparativo: comparativo, notas: listaNotas
   };
 }

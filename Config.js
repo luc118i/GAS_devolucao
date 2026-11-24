@@ -4,11 +4,14 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-19 r14 (página de auditoria do terceiro)',
+  VERSAO: '2026-11-24 r17 (relatório de serviços para o contador)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
-  VERSAO_CACHE: 'c7',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
+  VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
   NOME_APP: 'SR_dados/Controle de terceirizados',
+  /** Dados que aparecem no cabeçalho e no rodapé do relatório de serviços. Campo vazio não aparece. PREENCHA razaoSocial, cnpj, endereco e contato. */
+  EMPRESA: { nome: 'Soreparos', razaoSocial: '', cnpj: '', endereco: '', contato: '' },
+
   FAVICON_URL: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-300x300.png',
 
   /** ID da planilha. Vazio = planilha à qual o script está vinculado. Pode ser sobrescrito pela propriedade de script PLANILHA_ID. */
@@ -37,10 +40,12 @@ var CONFIG = {
     /**
      * Tarifa por vigência (a mais recente com `desde` <= data do pedido vale). TONELADA = R$ por tonelada;
      * ENTREGA = base, e até `entregaMax` conforme distância ou dificuldade: tudo acima da base precisa de Motivo.
+     * `motoboyMinimo` = o mínimo por entrega quando o motorista do pedido é "MOTOBOY" (coluna Motorista da planilha de frete): abaixo
+     * disso pede revisão; acima não exige motivo, porque é um mínimo e não uma base.
      * Antes da primeira vigência não há regra cadastrada (acrescente linhas aqui para auditar o período antigo).
      */
     TARIFAS: [
-      { desde: '2026-09-01', tonelada: 110, entregaBase: 95, entregaMax: 150 }
+      { desde: '2026-09-01', tonelada: 110, entregaBase: 95, entregaMax: 150, motoboyMinimo: 55 }
     ],
     /** Se uma leitura fizer sumir mais que isto (e mais de 50 linhas), nada é gravado sem confirmação. */
     LIMITE_REMOCAO: 0.2,

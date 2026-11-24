@@ -1,0 +1,158 @@
+<style>
+  /* ── Relatório de serviços prestados (entregue ao terceiro, que leva ao contador para a nota de serviço) ──
+     Estrutura herdada dos relatórios operacionais: bloco do logo + título, seções com barra escura, tabelas com rótulos, rodapé com empresa e CNPJ. */
+  #viewRelatorio.pagina { max-width: 900px; }
+  .rel-barra { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); flex-wrap: wrap; margin-bottom: var(--e-4); }
+  .rel-barra .rel-dica { color: var(--texto-3); font-size: var(--fs-sm); }
+  .rel-folha {
+    --rel-cor: var(--sr-navy, #1F3354); --rel-rotulo: #F1F4F9; --rel-linha: #CBD2DE; --rel-escuro: #1D1D1F;
+    background: #fff; color: #111; border: 1px solid var(--borda); border-radius: var(--r-md); box-shadow: var(--sombra-2, 0 4px 18px rgba(0,0,0,.08));
+    padding: 28px 32px; font-family: "Segoe UI", Inter, Arial, Helvetica, sans-serif; font-size: 10.5pt; line-height: 1.4;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .rel-folha * { box-sizing: border-box; }
+  .rel-cab { display: flex; align-items: stretch; border: 1px solid var(--rel-linha); margin-bottom: 14px; }
+  .rel-cab-logo { display: flex; align-items: center; justify-content: center; padding: 10px 18px; min-width: 180px; }
+  .rel-cab-logo img { height: 34px; width: auto; display: block; }
+  .rel-cab-div { width: 1px; background: var(--rel-linha); }
+  .rel-cab-titulo { flex: 1; background: var(--rel-cor); color: #fff; padding: 12px 20px; display: flex; flex-direction: column; justify-content: center; }
+  .rel-cab-titulo strong { font-size: 15pt; letter-spacing: .8px; text-transform: uppercase; line-height: 1.15; }
+  .rel-cab-titulo span { font-size: 9.5pt; text-transform: uppercase; letter-spacing: .4px; opacity: .92; margin-top: 2px; }
+  .rel-sec { margin-top: 10px; border: 1px solid #BBB; overflow: hidden; break-inside: avoid; }
+  .rel-sec.quebra { break-inside: auto; }
+  .rel-sec-hd { background: var(--rel-escuro); color: #fff; padding: 6px 10px; font-size: 10pt; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+  .rel-dt { width: 100%; border-collapse: collapse; }
+  .rel-dt td { border: 1px solid var(--rel-linha); padding: 6px 10px; vertical-align: top; }
+  .rel-dt td.l { font-weight: 700; background: var(--rel-rotulo); width: 21%; white-space: nowrap; }
+  .rel-dt td.v { width: 29%; }
+  .rel-dt tr:first-child td { border-top: 0; } .rel-dt tr:last-child td { border-bottom: 0; }
+  .rel-dt td:first-child { border-left: 0; } .rel-dt td:last-child { border-right: 0; }
+  .rel-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 12px; background: var(--rel-rotulo); border-top: 1px solid var(--rel-linha); }
+  .rel-total span { font-weight: 700; text-transform: uppercase; letter-spacing: .4px; font-size: 9.5pt; }
+  .rel-total strong { font-size: 16pt; color: var(--rel-cor); font-variant-numeric: tabular-nums; }
+  .rel-tab { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+  .rel-tab thead { display: table-header-group; }
+  .rel-tab th { background: var(--rel-rotulo); text-align: left; font-weight: 700; padding: 6px 10px; border-bottom: 1px solid var(--rel-linha); }
+  .rel-tab td { padding: 5px 10px; border-bottom: 1px solid #E3E7EE; }
+  .rel-tab tr { break-inside: avoid; }
+  .rel-tab .dir { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rel-tab tfoot td { font-weight: 700; background: var(--rel-rotulo); border-top: 1px solid var(--rel-linha); border-bottom: 0; }
+  .rel-tab .aberto { color: #7a5a00; }
+  .rel-tab small { color: #666; }
+  .rel-obs { padding: 8px 12px; font-size: 9.5pt; color: #333; }
+  .rel-obs p { margin: 0 0 4px; }
+  .rel-aviso { padding: 8px 12px; background: #FFFBEA; color: #7a5a00; border-top: 1px solid #E8D87A; font-size: 9.5pt; }
+  .rel-assina { margin-top: 26px; border-top: 1px solid var(--rel-linha); padding-top: 8px; text-align: center; break-inside: avoid; }
+  .rel-assina span { display: block; font-size: 9.5pt; color: #555; }
+  .rel-assina strong { color: var(--rel-escuro); }
+  .rel-rodape { margin-top: 18px; padding-top: 6px; border-top: 1.5px solid var(--rel-cor); font-size: 8.5pt; color: #555; text-align: center; line-height: 1.35; }
+  .rel-rodape b { color: #222; }
+  @media print {
+    @page { size: A4; margin: 16mm 14mm 24mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8.5pt Arial, sans-serif; color: #555; } }
+    .rel-barra { display: none !important; }
+    #viewRelatorio.pagina { max-width: none; padding: 0; }
+    .rel-folha { border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+    .rel-rodape { position: fixed; left: 0; right: 28mm; bottom: -17mm; margin: 0; text-align: left; background: #fff; }
+  }
+  @media (max-width: 640px) { .rel-folha { padding: 16px; } .rel-cab { flex-direction: column; } .rel-cab-div { width: auto; height: 1px; } .rel-dt td.l { white-space: normal; } }
+</style>
+<script>
+(function () {
+  'use strict';
+  var $ = SR.$, h = SR.h, limpar = SR.limpar, moeda = SR.moeda;
+  var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+  function agora() {
+    var d = new Date(), p = function (n) { return ('0' + n).slice(-2); };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' às ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function dia(txt) { return String(txt || '').slice(0, 10) || '—'; }
+  function cancelado(m) { return SR.normalizar(m.status) === 'CANCELADO'; }
+  function baixado(m) { return SR.normalizar(m.status) === 'BAIXADO'; }
+
+  function par(l1, v1, l2, v2) {
+    var c = [h('td', { class: 'l' }, l1), h('td', { class: 'v' }, v1)];
+    if (l2 === undefined) { c[1].setAttribute('colspan', '3'); return h('tr', {}, c); }
+    return h('tr', {}, c.concat([h('td', { class: 'l' }, l2), h('td', { class: 'v' }, v2)]));
+  }
+  function secao(titulo, filhos, classe) {
+    return h('section', { class: 'rel-sec' + (classe ? ' ' + classe : '') }, [h('div', { class: 'rel-sec-hd' }, titulo)].concat(filhos));
+  }
+
+  /** Monta a folha a partir da página do terceiro (dados já carregados). */
+  function montar(d) {
+    var emp = (SR.cfg && SR.cfg.empresa) || {}, t = d.terceiro, s = d.semana, r = d.resumo;
+    var lista = d.manifestos.filter(function (m) { return !cancelado(m); }).sort(function (a, b) {
+      return String(a.cadastro || '').split(' ')[0].split('/').reverse().join('') < String(b.cadastro || '').split(' ')[0].split('/').reverse().join('') ? -1 : 1;
+    });
+    var abertos = lista.filter(function (m) { return !baixado(m); });
+    var nCancel = d.manifestos.length - lista.length;
+    var total = lista.reduce(function (a, m) { return a + (typeof m.valor === 'number' ? m.valor : 0); }, 0);
+    var entregas = lista.reduce(function (a, m) { return a + (typeof m.entregas === 'number' ? m.entregas : 0); }, 0);
+    var logo = document.querySelector('.marca img');
+
+    var cab = h('div', { class: 'rel-cab' }, [
+      h('div', { class: 'rel-cab-logo' }, logo ? h('img', { src: logo.src, alt: emp.nome || 'Soreparos' }) : (emp.nome || 'Soreparos')),
+      h('div', { class: 'rel-cab-div' }),
+      h('div', { class: 'rel-cab-titulo' }, [h('strong', {}, 'Relatório de serviços'), h('span', {}, 'Transporte prestado · base para emissão de nota de serviço')])
+    ]);
+
+    var prestador = secao('Dados do prestador', [h('table', { class: 'rel-dt' }, h('tbody', {}, [
+      par('Prestador', t.apelido, 'Tipo de veículo', t.tipo || '—'),
+      par('Placa(s)', t.placas.join(' / ') || '—', 'Motorista(s)', t.motoristas.join(' · ') || '—'),
+      par('Período', SR.faixa(s.inicio, s.fim), 'Referência', 'Data de cadastro do manifesto')
+    ]))]);
+
+    var resumo = secao('Resumo do período', [
+      h('table', { class: 'rel-dt' }, h('tbody', {}, [
+        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
+      ])),
+      h('div', { class: 'rel-total' }, [h('span', {}, 'Valor total dos serviços'), h('strong', {}, moeda(total))]),
+      abertos.length ? h('div', { class: 'rel-aviso' }, abertos.length + (abertos.length > 1 ? ' manifestos ainda estão em aberto' : ' manifesto ainda está em aberto') + ' (sem baixa no sistema de entregas). O valor deles pode mudar até a baixa; confirme antes de emitir a nota.') : null
+    ]);
+
+    var tabela = secao('Manifestos do período', [h('table', { class: 'rel-tab' }, [
+      h('thead', {}, h('tr', {}, [h('th', {}, 'Manifesto'), h('th', {}, 'Cadastro'), h('th', {}, 'Baixa'), h('th', {}, 'Placa'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, 'Valor')])),
+      h('tbody', {}, lista.map(function (m) {
+        return h('tr', {}, [
+          h('td', {}, [h('b', {}, String(m.manifesto)), baixado(m) ? null : h('small', { class: 'aberto' }, ' em aberto')]),
+          h('td', {}, dia(m.cadastro)), h('td', {}, m.baixa ? dia(m.baixa) : '—'), h('td', {}, m.veiculo || '—'),
+          h('td', { class: 'dir' }, typeof m.entregas === 'number' ? String(m.entregas) : '—'),
+          h('td', { class: 'dir' }, typeof m.valor === 'number' ? moeda(m.valor) : '—')
+        ]);
+      })),
+      h('tfoot', {}, h('tr', {}, [h('td', { colspan: '4' }, 'Total'), h('td', { class: 'dir' }, entregas ? String(entregas) : '—'), h('td', { class: 'dir' }, moeda(total))]))
+    ])], 'quebra');
+
+    var obs = secao('Observações', [h('div', { class: 'rel-obs' }, [
+      h('p', {}, 'Valores apurados a partir dos manifestos lançados no sistema de entregas (Santri), pela data de cadastro do manifesto, excluídos os cancelados.'),
+      h('p', {}, 'Este relatório é um demonstrativo dos serviços prestados e não é documento fiscal. Serve de base para a emissão da nota de serviço pelo prestador ou por seu contador.')
+    ])]);
+
+    var assina = h('div', { class: 'rel-assina' }, [
+      h('span', {}, 'Emitido em ' + agora() + (SR.cfg && SR.cfg.usuario ? ' por ' + SR.cfg.usuario : '')),
+      h('strong', {}, emp.nome || 'Soreparos')
+    ]);
+
+    var linhas = [];
+    if (emp.razaoSocial || emp.nome) linhas.push(h('b', {}, emp.razaoSocial || emp.nome));
+    if (emp.cnpj) linhas.push((linhas.length ? ' · ' : '') + 'CNPJ: ' + emp.cnpj);
+    var l2 = [emp.endereco, emp.contato].filter(Boolean).join(' · ');
+    var rodape = h('div', { class: 'rel-rodape' }, [h('div', {}, linhas), l2 ? h('div', {}, l2) : null]);
+
+    return h('div', { class: 'rel-folha' }, [cab, prestador, resumo, tabela, obs, assina, rodape]);
+  }
+
+  function abrir(d) {
+    if (!d || !d.manifestos) return;
+    limpar($('relConteudo')).appendChild(montar(d));
+    $('relDica').textContent = 'Confira e use "Imprimir / salvar PDF". Na janela de impressão escolha "Salvar como PDF" e desmarque "Cabeçalhos e rodapés".';
+    SR.irPara('relatorio');
+    window.scrollTo(0, 0);
+  }
+
+  $('btnVoltarRelatorio').addEventListener('click', function () { SR.irPara('terceiro'); });
+  $('btnImprimirRelatorio').addEventListener('click', function () { window.print(); });
+  window.SRRelatorio = { abrir: abrir };
+})();
+</script>

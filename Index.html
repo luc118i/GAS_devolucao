@@ -18,6 +18,53 @@
         <span class="marca-nome"><?= CONFIG.NOME_APP ?></span>
       </button>
       <div class="app-bar-direita">
+          <div class="nav-semana" id="navPeriodo" title="Calendário de análise: vale para a lista de manifestos e para a auditoria de frete">
+            <button type="button" class="btn-icone" id="btnAnterior" aria-label="Período anterior">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="periodo-wrap">
+              <button type="button" class="chip-periodo" id="btnPeriodo" aria-haspopup="dialog" aria-expanded="false" aria-controls="popPeriodo">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <span class="rotulo" id="periodoRotulo">Semana</span>
+                <span class="faixa num" id="periodoFaixa"></span>
+                <svg class="seta" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 5l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <div class="popover oculto" id="popPeriodo" role="dialog" aria-label="Escolher período">
+                <h3>Visão</h3>
+                <div class="modo-vista" id="modoVista" role="group" aria-label="Período exibido" style="width:100%; margin-bottom: var(--e-4)">
+                  <button type="button" class="modo" data-modo="semana" aria-pressed="true">Semana</button>
+                  <button type="button" class="modo" data-modo="mes" aria-pressed="false">Mês</button>
+                </div>
+                <h3>Atalhos</h3>
+                <div class="atalhos">
+                  <button type="button" class="atalho" data-atalho="atual">Esta semana</button>
+                  <button type="button" class="atalho" data-atalho="anterior">Semana anterior</button>
+                  <button type="button" class="atalho" data-atalho="ultima" id="atalhoUltima" style="grid-column: 1 / -1">Última semana com manifestos</button>
+                </div>
+                <h3>Ir para a semana do dia</h3>
+                <label class="sr-only" for="dataSemana">Data</label>
+                <input type="date" id="dataSemana">
+                <h3 style="margin-top: var(--e-4)">Período com data de corte</h3>
+                <p class="corte-dica">Para pagamento que não segue a semana de segunda a domingo. Ex.: de quinta até a segunda seguinte.</p>
+                <div class="corte-datas">
+                  <label>De <input type="date" id="corteDe"></label>
+                  <label>Até <input type="date" id="corteAte"></label>
+                </div>
+                <button type="button" class="btn leve" id="btnAplicarCorte" style="width: 100%; margin-top: var(--e-2)">Ver este período</button>
+                <div class="popover-acoes">
+                  <button type="button" class="btn leve" id="btnFecharPeriodo">Fechar</button>
+                  <button type="button" class="btn primario" id="btnAplicarPeriodo">Aplicar</button>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="btn-icone" id="btnProximo" aria-label="Próximo período">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        <button type="button" class="btn leve pequeno btn-sync" id="btnSincronizar" title="Lê a planilha de frete do mês atual">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 01-11.3 4.4M3.5 10a6.5 6.5 0 0111.3-4.4M15 2.5v3.3h-3.3M5 17.5v-3.3h3.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="rotulo-sync">Sincronizar</span>
+        </button>
         <span class="perfil" id="perfil" title="">
           <span class="avatar" id="avatar" aria-hidden="true">·</span>
           <span class="email" id="usuario"></span>
@@ -32,7 +79,7 @@
       <div class="pagina-topo">
         <div>
           <h1>Manifestos por semana</h1>
-          <p id="homeSub">Total por terceiro, de segunda a domingo, pela data de cadastro do manifesto</p>
+          <p id="homeSub">Total por terceiro no período do calendário de análise (barra de cima), pela data de cadastro do manifesto</p>
         </div>
         <div class="pagina-acoes">
           <button type="button" class="btn leve" id="btnFrete">Auditoria de frete</button>
@@ -48,44 +95,9 @@
       <div id="homeAviso"></div>
 
       <div class="filtros" role="search">
-        <div class="nav-semana">
-          <button type="button" class="btn-icone" id="btnAnterior" aria-label="Período anterior">
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <div class="periodo-wrap">
-            <button type="button" class="chip-periodo" id="btnPeriodo" aria-haspopup="dialog" aria-expanded="false" aria-controls="popPeriodo">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M3 8.5h14M7 2.8v3M13 2.8v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <span class="rotulo" id="periodoRotulo">Semana</span>
-              <span class="faixa num" id="periodoFaixa"></span>
-              <svg class="seta" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 5l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-            <div class="popover oculto" id="popPeriodo" role="dialog" aria-label="Escolher período">
-              <h3>Atalhos</h3>
-              <div class="atalhos">
-                <button type="button" class="atalho" data-atalho="atual">Esta semana</button>
-                <button type="button" class="atalho" data-atalho="anterior">Semana anterior</button>
-                <button type="button" class="atalho" data-atalho="ultima" id="atalhoUltima" style="grid-column: 1 / -1">Última semana com manifestos</button>
-              </div>
-              <h3>Ir para a semana do dia</h3>
-              <label class="sr-only" for="dataSemana">Data</label>
-              <input type="date" id="dataSemana">
-              <div class="popover-acoes">
-                <button type="button" class="btn leve" id="btnFecharPeriodo">Fechar</button>
-                <button type="button" class="btn primario" id="btnAplicarPeriodo">Aplicar</button>
-              </div>
-            </div>
-          </div>
-          <button type="button" class="btn-icone" id="btnProximo" aria-label="Próximo período">
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
         <div class="campo-busca">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <input type="search" id="buscaHome" placeholder="Buscar terceiro, placa, motorista…" aria-label="Buscar nos terceiros do período">
-        </div>
-        <div class="modo-vista" id="modoVista" role="group" aria-label="Período exibido">
-          <button type="button" class="modo" data-modo="semana" aria-pressed="true">Semana</button>
-          <button type="button" class="modo" data-modo="mes" aria-pressed="false">Mês</button>
         </div>
       </div>
 
@@ -161,20 +173,6 @@
       <div class="fr-sync" id="frSync"></div>
 
       <div class="filtros" role="search">
-        <div class="nav-semana">
-          <button type="button" class="btn-icone" id="frAnterior" aria-label="Período anterior">
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <div class="chip-periodo" style="cursor:default">
-            <span class="rotulo" id="frRotulo">Semana</span>
-            <span class="faixa num" id="frFaixa"></span>
-          </div>
-          <button type="button" class="btn-icone" id="frProximo" aria-label="Próximo período">
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
-        <label class="sr-only" for="frIrData">Ir para o período do dia</label>
-        <input type="date" id="frIrData" title="Ir para o período deste dia" style="max-width: 160px">
         <div class="campo-busca">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <input type="search" id="frBusca" placeholder="Buscar manifesto, terceiro ou placa…" aria-label="Filtrar a lista">
@@ -185,10 +183,6 @@
         </div>
         <div class="campo-busca">
           <input type="text" id="frManifesto" inputmode="numeric" placeholder="Abrir manifesto nº (Enter)" aria-label="Abrir o dossiê de um manifesto" style="padding-left: 12px">
-        </div>
-        <div class="modo-vista" id="frModo" role="group" aria-label="Período exibido">
-          <button type="button" class="modo" data-modo="semana" aria-pressed="true">Semana</button>
-          <button type="button" class="modo" data-modo="mes" aria-pressed="false">Mês</button>
         </div>
       </div>
 
@@ -241,6 +235,19 @@
         </div>
       </div>
       <div id="trConteudo" aria-live="polite"></div>
+    </div>
+
+    <!-- ═══════════════ RELATÓRIO DE SERVIÇOS (para o terceiro levar ao contador) ═══════════════ -->
+    <div class="pagina oculto" id="viewRelatorio">
+      <div class="rel-barra">
+        <button type="button" class="voltar" id="btnVoltarRelatorio" style="margin-bottom: 0">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Voltar ao terceiro
+        </button>
+        <span class="rel-dica" id="relDica"></span>
+        <button type="button" class="btn primario" id="btnImprimirRelatorio">Imprimir / salvar PDF</button>
+      </div>
+      <div id="relConteudo"></div>
     </div>
 
     <!-- ═══════════════ HISTÓRICO DE IMPORTAÇÕES ═══════════════ -->
@@ -314,5 +321,6 @@
   <?!= incluir_('FreteTela'); ?>
   <?!= incluir_('FretePlanilha'); ?>
   <?!= incluir_('TerceiroTela'); ?>
+  <?!= incluir_('Relatorio'); ?>
 </body>
 </html>

@@ -110,7 +110,7 @@
   });
 
   // ── navegação ────────────────────────────────────────────────────────────
-  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', dossie: 'viewDossie', terceiro: 'viewTerceiro' };
+  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', dossie: 'viewDossie', terceiro: 'viewTerceiro', relatorio: 'viewRelatorio' };
   var viewAtual = 'home';
   var temHistorico = !!(window.google && google.script && google.script.history);
   var aoEntrar = {};
@@ -121,6 +121,7 @@
     var mudou = v !== viewAtual;
     viewAtual = v;
     Object.keys(VIEWS).forEach(function (k) { $(VIEWS[k]).classList.toggle('oculto', k !== v); });
+    mostrarPeriodo(v);
     if (aoEntrar[v]) aoEntrar[v]();
     atualizarBarra();
     if (!mudou) return;
@@ -138,6 +139,12 @@
   if (temHistorico) google.script.history.setChangeHandler(function (e) { irPara((e.state && e.state.v) || 'home', true); });
 
   $('btnMarca').addEventListener('click', function () { irPara('home'); });
+  $('btnSincronizar').addEventListener('click', function () { if (window.SRFrete) SRFrete.sincronizar(false); });
+  /** Depois de uma sincronização que mudou algo: refaz a tela em que a pessoa está (frete, dossiê ou página do terceiro). */
+  function recarregarTela() {
+    if ((viewAtual === 'frete' || viewAtual === 'dossie') && window.SRFrete) SRFrete.recarregarAtual();
+    else if (viewAtual === 'terceiro' && window.SRTerceiro) SRTerceiro.recarregar();
+  }
   $('btnImportar').addEventListener('click', function () { irPara('importar'); });
   $('btnHistorico').addEventListener('click', function () { irPara('historico'); });
   $('btnNotas').addEventListener('click', function () { irPara('notas'); });
@@ -147,11 +154,117 @@
   $('btnVoltarImportar').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarHistorico').addEventListener('click', function () { irPara('home'); });
 
+
+  // ── calendário de análise (navbar): um só período para a lista de manifestos e para a auditoria de frete ──
+  // modo 'semana': `inicio` é a segunda-feira. modo 'mes': `mes` é "yyyy-MM" e valem as semanas que começam nele.
+  // modo 'periodo': `de` e `ate` livres (data de corte, até 70 dias), pela data de cadastro.
+  var per = { modo: 'semana', inicio: '', mes: '', de: '', ate: '', hoje: '', ultima: '' };
+  var ouvintesPeriodo = [];
+  var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  function diasEntreIso(a, b) { return Math.round((utc(b) - utc(a)) / 86400000); }
+  function segundasDoMes(mes) {
+    var s = segunda(mes + '-01'), lista = [];
+    if (s.slice(0, 7) !== mes) s = somarDias(s, 7);
+    while (s.slice(0, 7) === mes) { lista.push(s); s = somarDias(s, 7); }
+    return lista;
+  }
+  function periodoAtual() {
+    if (per.modo === 'periodo') return { de: per.de, ate: per.ate };
+    if (per.modo === 'semana') return { de: per.inicio, ate: somarDias(per.inicio, 6) };
+    var seg = segundasDoMes(per.mes);
+    return { de: seg[0], ate: somarDias(seg[seg.length - 1], 6) };
+  }
+  function mesVizinho(mes, passo) { var p = mes.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1 + passo, 1)).toISOString().slice(0, 7); }
+  function nomeMes(mes) { var p = mes.split('-'); return MESES[+p[1] - 1] + ' de ' + p[0]; }
+  function renderPeriodo() {
+    if (!per.hoje) return;
+    var p = periodoAtual(), estaSemana = per.modo === 'semana' && per.inicio === segunda(per.hoje);
+    $('periodoRotulo').textContent = per.modo === 'periodo' ? 'Período' : per.modo === 'semana' ? (estaSemana ? 'Esta semana' : 'Semana') : nomeMes(per.mes);
+    $('periodoRotulo').classList.toggle('generico', per.modo !== 'mes');
+    $('btnPeriodo').setAttribute('data-modo', per.modo);
+    $('periodoFaixa').textContent = faixa(p.de, p.ate);
+    [].forEach.call($('modoVista').querySelectorAll('.modo'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-modo') === per.modo)); });
+    var nome = per.modo === 'periodo' ? ['Período anterior', 'Próximo período'] : per.modo === 'semana' ? ['Semana anterior', 'Próxima semana'] : ['Mês anterior', 'Próximo mês'];
+    $('btnAnterior').setAttribute('aria-label', nome[0]); $('btnProximo').setAttribute('aria-label', nome[1]);
+  }
+  /** Muda o período e avisa as telas (cada uma recarrega agora, se está à vista, ou na próxima vez que for aberta). */
+  function definirPeriodo(novo) {
+    Object.keys(novo).forEach(function (k) { per[k] = novo[k]; });
+    renderPeriodo();
+    ouvintesPeriodo.forEach(function (f) { f(); });
+  }
+  function aoMudarPeriodo(f) { ouvintesPeriodo.push(f); }
+  function iniciarPeriodo(hoje) {
+    per.hoje = hoje; per.inicio = segunda(hoje); per.mes = per.inicio.slice(0, 7);
+    renderPeriodo();
+  }
+  function fecharPop() { $('popPeriodo').classList.add('oculto'); $('btnPeriodo').setAttribute('aria-expanded', 'false'); }
+  function mostrarPeriodo(v) { $('navPeriodo').classList.toggle('oculto', !(v === 'home' || v === 'frete')); fecharPop(); }
+
+  $('btnAnterior').addEventListener('click', function () { mover(-1); });
+  $('btnProximo').addEventListener('click', function () { mover(1); });
+  function mover(passo) {
+    if (per.modo === 'periodo') { var n = diasEntreIso(per.de, per.ate) + 1; definirPeriodo({ de: somarDias(per.de, n * passo), ate: somarDias(per.ate, n * passo) }); }
+    else if (per.modo === 'semana') definirPeriodo({ inicio: somarDias(per.inicio, 7 * passo) });
+    else definirPeriodo({ mes: mesVizinho(per.mes, passo) });
+  }
+  function irParaSemana(iso) { definirPeriodo({ modo: 'semana', inicio: segunda(iso) }); }
+  $('btnPeriodo').addEventListener('click', function () {
+    var abre = $('popPeriodo').classList.contains('oculto');
+    $('popPeriodo').classList.toggle('oculto', !abre);
+    $('btnPeriodo').setAttribute('aria-expanded', String(abre));
+    if (abre) {
+      $('dataSemana').value = per.modo === 'semana' ? per.inicio : per.modo === 'periodo' ? per.de : per.mes + '-01';
+      $('corteDe').value = per.modo === 'periodo' ? per.de : ''; $('corteAte').value = per.modo === 'periodo' ? per.ate : '';
+      $('atalhoUltima').disabled = !per.ultima;
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    if (!$('popPeriodo').classList.contains('oculto') && !ev.target.closest('.periodo-wrap')) fecharPop();
+  });
+  [].forEach.call($('popPeriodo').querySelectorAll('.atalho'), function (b) {
+    b.addEventListener('click', function () {
+      var tipo = b.getAttribute('data-atalho'), atual = segunda(per.hoje);
+      fecharPop();
+      irParaSemana(tipo === 'atual' ? atual : tipo === 'anterior' ? somarDias(atual, -7) : per.ultima);
+    });
+  });
+  $('btnFecharPeriodo').addEventListener('click', fecharPop);
+  // Data de corte: quem escolhe uma quinta já recebe a segunda seguinte (o ciclo de pagamento mais comum); dá para trocar.
+  $('corteDe').addEventListener('change', function () {
+    if (!this.value || $('corteAte').value) return;
+    if (new Date(this.value + 'T00:00:00Z').getUTCDay() === 4) $('corteAte').value = somarDias(this.value, 4);
+  });
+  $('btnAplicarCorte').addEventListener('click', function () {
+    var de = $('corteDe').value, ate = $('corteAte').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) { toast('Escolha a data inicial e a final.'); return; }
+    if (ate < de) { toast('A data final precisa ser igual ou depois da inicial.'); return; }
+    if (diasEntreIso(de, ate) > 69) { toast('Escolha um período de até 70 dias.'); return; }
+    fecharPop();
+    definirPeriodo({ modo: 'periodo', de: de, ate: ate });
+  });
+  $('btnAplicarPeriodo').addEventListener('click', function () {
+    var v = $('dataSemana').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { toast('Escolha uma data.'); return; }
+    fecharPop();
+    if (per.modo === 'mes') definirPeriodo({ mes: v.slice(0, 7) }); else irParaSemana(v);   // semana ou período: vai para a semana do dia
+  });
+  $('modoVista').addEventListener('click', function (ev) {
+    var b = ev.target.closest('.modo');
+    if (!b || b.getAttribute('data-modo') === per.modo) return;
+    var quer = b.getAttribute('data-modo'), novo = { modo: quer };
+    if (quer === 'mes') novo.mes = (per.modo === 'periodo' ? per.de : per.inicio).slice(0, 7);
+    else if (per.modo === 'periodo') novo.inicio = segunda(per.de);
+    else { var atual = segunda(per.hoje); novo.inicio = atual.slice(0, 7) === per.mes ? atual : segundasDoMes(per.mes)[0]; }
+    definirPeriodo(novo);
+  });
+
   window.SR = {
     $: $, h: h, limpar: limpar, msg: msg, selo: selo, toast: toast, chamar: chamar, erroServidor: erroServidor, novoId: novoId,
     normalizar: normalizar, moeda: moeda, inteiro: inteiro, plural: plural, somarDias: somarDias, segunda: segunda, dataBr: dataBr, faixa: faixa,
     botao: botao, abrirModal: abrirModal, fecharModal: fecharModal, travarModal: travarModal, abrirPainel: abrirPainel, fecharPainel: fecharPainel,
-    irPara: irPara, aoEntrar: aoEntrar, atualizarBarra: atualizarBarra, cfg: null
+    per: per, periodoAtual: periodoAtual, definirPeriodo: definirPeriodo, aoMudarPeriodo: aoMudarPeriodo, irParaSemana: irParaSemana, diasEntreIso: diasEntreIso, segundasDoMes: segundasDoMes, nomeMes: nomeMes,
+    irPara: irPara, recarregarTela: recarregarTela, aoEntrar: aoEntrar, atualizarBarra: atualizarBarra, cfg: null
   };
 
   // ── início ───────────────────────────────────────────────────────────────
@@ -160,8 +273,10 @@
       SR.cfg = cfg;
       $('usuario').textContent = cfg.usuario || 'sem login';
       $('perfil').title = cfg.usuario || '';
+      if (cfg.hoje) $('btnSincronizar').title = 'Lê a planilha de frete do mês atual (pedidos desde ' + dataBr(segunda(cfg.hoje.slice(0, 7) + '-01')) + ')';
       $('avatar').textContent = (cfg.usuario || '·').charAt(0).toUpperCase();
       $('versaoApp').textContent = 'versão ' + cfg.versao;
+      iniciarPeriodo(cfg.hoje);
       if (window.SRHome) SRHome.iniciar(cfg);
       if (window.SRFrete) SRFrete.iniciar(cfg);
       if (viewAtual === 'notas' && window.SRNotas) SRNotas.recarregar();

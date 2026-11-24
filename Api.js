@@ -44,7 +44,7 @@ function iniciar() {
   return api_('iniciar', function () {
     var pronto = repoPronto_();
     return {
-      usuario: usuario_(), versao: CONFIG.VERSAO, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
+      usuario: usuario_(), versao: CONFIG.VERSAO, empresa: CONFIG.EMPRESA, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
       campoValor: tituloCampo(CONFIG.CAMPO_VALOR), rotuloValor: CONFIG.ROTULO_VALOR, toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO,
       rotulosFrete: ROTULOS_FRETE, rotulosPedido: ROTULO_SITUACAO_PEDIDO, explicacaoPedido: EXPLICACAO_SITUACAO_PEDIDO
     };
@@ -191,6 +191,42 @@ function consultarSemanas(de, ate) {
   });
 }
 
+/**
+ * Totais por terceiro num período de corte (de qualquer data a qualquer data, pela Data de cadastro). Mesmo formato de consultarSemanas,
+ * com uma única "semana" cujo início e fim são as datas escolhidas.
+ */
+function consultarPeriodo(de, ate) {
+  return api_('consultarPeriodo', function () {
+    validarRecorte_(de, ate);
+    var manifestos = repoLerManifestos_(), ultima = '';
+    manifestos.forEach(function (m) { if (m.semana > ultima) ultima = m.semana; });
+    return {
+      semanas: [resumirPeriodo(manifestos, repoLerTerceiros_(), de, ate, true)],
+      ultimaSemana: ultima, totalBase: manifestos.length, lidoEm: agoraTexto_('dd/MM/yyyy HH:mm'), personalizado: true
+    };
+  });
+}
+
+function validarRecorte_(de, ate) {
+  if (!isoValida(de) || !isoValida(ate) || ate < de) throw new Error('Período inválido: a data final precisa ser igual ou depois da inicial.');
+  if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Período grande demais: consulte até ' + CONFIG.LIMITES.diasPorConsulta + ' dias por vez.');
+}
+
+/** O recorte é um período de corte (e não uma semana de segunda a domingo)? */
+function periodoPersonalizado_(inicio, fim) {
+  return !!fim && !(inicio === segundaDaSemana(inicio) && fim === somarDias(inicio, 6));
+}
+
+/**
+ * As "semanas" de um terceiro: as anteriores (para o histórico e o calendário) e, por último, a semana pedida ou o período de corte.
+ * @param {string} desde  primeira segunda-feira a considerar
+ */
+function semanasDoRecorte_(manifestos, terceiros, desde, inicio, fim, personalizado) {
+  if (!personalizado) return resumirSemanas(manifestos, terceiros, desde, fim, false);
+  var anteriores = resumirSemanas(manifestos, terceiros, desde, somarDias(segundaDaSemana(inicio), -1), false);
+  return anteriores.concat([resumirPeriodo(manifestos, terceiros, inicio, fim, false)]);
+}
+
 // ── notas fiscais (Fase 2) ──────────────────────────────────────────────────
 
 function exigirNotas_() {
@@ -293,17 +329,19 @@ function propriedadeScript_(chave, valor) {
  * Lê a planilha de frete, compara com a cópia gravada e registra o que mudou (a planilha de origem não é alterada).
  * Rodar de novo sem mudança na origem não grava nada.
  */
-function sincronizarFrete_(usuario, forcar) {
+function sincronizarFrete_(usuario, forcar, modo) {
   var trava = LockService.getScriptLock();
   if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
   try {
     exigirFrete_();
     var origem = repoLerOrigemFrete_();
-    var lido = interpretarOrigemFrete(origem.valores);
-    if (!lido.linhas.length) throw new Error('A planilha de frete foi lida, mas não achei nenhum pedido com manifesto. Nada foi gravado.');
     var atuais = repoLerFretes_();
+    // 'mes' = só o mês atual (a semana que contém o dia 1 entra inteira, porque a semana vai de segunda a domingo). Base vazia: lê tudo.
+    var desde = modo === 'mes' && atuais.length ? segundaDaSemana(agoraTexto_('yyyy-MM-01')) : '';
+    var lido = interpretarOrigemFrete(origem.valores, desde);
+    if (!lido.linhas.length) throw new Error('A planilha de frete foi lida, mas não achei nenhum pedido com manifesto' + (desde ? ' desde ' + isoParaBR(desde) : '') + '. Nada foi gravado.');
     var quando = agoraTexto_(), id = 'SYNC-' + agoraTexto_('yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 4);
-    var r = aplicarSincronizacaoFrete(lido.linhas, atuais, { id: id, quando: quando, usuario: usuario });
+    var r = aplicarSincronizacaoFrete(lido.linhas, atuais, { id: id, quando: quando, usuario: usuario }, desde);
     var ativasAntes = atuais.filter(function (a) { return a.situacao !== 'Removido'; }).length;
     if (!forcar && r.resumo.removidas > 50 && r.resumo.removidas > ativasAntes * CONFIG.FRETE.LIMITE_REMOCAO) {
       throw new Error('A leitura faria sumir ' + r.resumo.removidas + ' de ' + ativasAntes + ' linhas de frete. Parece que a aba foi apagada ou filtrada. Nada foi gravado: confira a planilha de frete (ou confirme a sincronização forçada).');
@@ -315,7 +353,8 @@ function sincronizarFrete_(usuario, forcar) {
     var resultado = {
       id: id, quando: quando, gravou: !!r.resumo.mudou, lidas: lido.linhas.length, novos: r.resumo.novos, alteradas: r.resumo.alteradas,
       removidas: r.resumo.removidas, voltaram: r.resumo.voltaram, iguais: r.resumo.iguais, ignoradas: lido.ignoradas, reservadas: lido.reservadas,
-      manifestos: Object.keys(manifestos).length, valorPago: arredondar2(pago), avisos: lido.avisos, baseInicial: r.resumo.baseInicial
+      manifestos: Object.keys(manifestos).length, valorPago: arredondar2(pago), avisos: lido.avisos, baseInicial: r.resumo.baseInicial,
+      desde: desde, foraDaJanela: lido.foraDaJanela
     };
     if (!r.resumo.mudou) return resultado;
     repoGravarFretes_(r.finais, r.hist, {
@@ -330,14 +369,14 @@ function sincronizarFrete_(usuario, forcar) {
   }
 }
 
-/** Botão "Sincronizar agora" da tela. */
+/** Botão "Sincronizar" (barra do app e tela de frete): lê só o mês atual, que é onde as conferências acontecem. */
 function sincronizarFrete(forcar) {
-  return api_('sincronizarFrete', function () { return sincronizarFrete_(usuario_() || 'tela', forcar === true); });
+  return api_('sincronizarFrete', function () { return sincronizarFrete_(usuario_() || 'tela', forcar === true, 'mes'); });
 }
 
 /** Chamada pelo gatilho de tempo (veja instalarSincronizacaoFrete). */
 function sincronizarFreteAgendado() {
-  return api_('sincronizarFreteAgendado', function () { return sincronizarFrete_('gatilho (automático)', false); });
+  return api_('sincronizarFreteAgendado', function () { return sincronizarFrete_('gatilho (automático)', false, 'tudo'); });
 }
 
 /** Rode uma vez no editor: cria o gatilho que lê a planilha de frete a cada hora. */
@@ -385,35 +424,70 @@ function auditoriaFreteCache_(de, ate) {
   });
 }
 
+/** NFs do terceiro que tocam a semana, cada uma com a sua conferência. `todas` = notas já lidas da aba (vazio se a aba não existe). */
+function notasDoTerceiro_(apelido, seg, fim, manifestos, terceiros, todas, importacoes) {
+  var alvo = normalizar(apelido), lista = [];
+  todas.forEach(function (n) {
+    if (normalizar(n.terceiro) !== alvo || n.inicio > fim || n.fim < seg) return;
+    lista.push(Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes) }));
+  });
+  return lista;
+}
+
+/**
+ * Avisos de cada terceiro da semana, para a lista da tela inicial (a bolinha de notificação).
+ * Usa a mesma conta da página do terceiro: o número é o de pontos com problema ou para revisar (o que é só informação não conta).
+ * @return {Object} chave do terceiro → { erros, avisos, nivel, titulos: [pontos de erro e aviso, do mais grave ao menos] }
+ */
+function alertasSemana(inicio, fimPedido) {
+  return api_('alertasSemana', function () {
+    if (!isoValida(inicio)) throw new Error('Semana inválida.');
+    if (!repoPronto_()) return { semana: '', alertas: {} };
+    var pers = periodoPersonalizado_(inicio, fimPedido);
+    if (pers) validarRecorte_(inicio, fimPedido);
+    var seg = pers ? inicio : segundaDaSemana(inicio), fim = pers ? fimPedido : somarDias(seg, 6), desde = somarDias(segundaDaSemana(seg), -7 * SEMANAS_HISTORICO_TERCEIRO);
+    return comCache_('alt_' + seg + '_' + fim, function () {
+      var manifestos = repoLerManifestos_(), terceiros = repoLerTerceiros_(), importacoes = repoLerImportacoes_();
+      var semanas = semanasDoRecorte_(manifestos, terceiros, desde, seg, fim, pers);
+      var atual = semanas[semanas.length - 1], alertas = {};
+      if (!atual) return { semana: seg, alertas: alertas };
+      var auditoria = repoFretePronto_() ? auditoriaFreteCache_(seg, fim) : null;
+      var todas = repoNotasPronto_() ? repoLerNotas_() : [];
+      atual.linhas.forEach(function (g) {
+        if (!g.qtd) return;
+        var r = montarAuditoriaTerceiro(semanas, g.chave, auditoria, notasDoTerceiro_(g.apelido, seg, fim, manifestos, terceiros, todas, importacoes), { personalizado: pers });
+        if (!r) return;
+        var graves = r.pontos.filter(function (p) { return p.nivel === 'erro'; }), medios = r.pontos.filter(function (p) { return p.nivel === 'aviso'; });
+        if (!graves.length && !medios.length) return;
+        alertas[g.chave] = { erros: graves.length, avisos: medios.length, nivel: graves.length ? 'erro' : 'aviso', titulos: graves.concat(medios).map(function (p) { return p.titulo; }) };
+      });
+      return { semana: seg, alertas: alertas };
+    });
+  });
+}
+
 /**
  * Página do terceiro: tudo o que importa para auditar um terceiro numa semana (Santri, frete pago, NFs, histórico e pontos de atenção).
  * @param {string} chave   chave do grupo (a mesma que a lista da Home usa)
  * @param {string} inicio  qualquer dia da semana (yyyy-MM-dd)
  */
-function auditoriaTerceiro(chave, inicio) {
+function auditoriaTerceiro(chave, inicio, fimPedido) {
   return api_('auditoriaTerceiro', function () {
     if (!chave || typeof chave !== 'string' || chave.length > 80) throw new Error('Terceiro inválido.');
     if (!isoValida(inicio)) throw new Error('Semana inválida.');
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
-    var seg = segundaDaSemana(inicio), fim = somarDias(seg, 6), desde = somarDias(seg, -7 * SEMANAS_HISTORICO_TERCEIRO);
-    return comCache_('ter_' + chave + '_' + seg, function () {
+    var pers = periodoPersonalizado_(inicio, fimPedido);
+    if (pers) validarRecorte_(inicio, fimPedido);
+    var seg = pers ? inicio : segundaDaSemana(inicio), fim = pers ? fimPedido : somarDias(seg, 6), desde = somarDias(segundaDaSemana(seg), -7 * (SEMANAS_CALENDARIO_TERCEIRO - 1));
+    return comCache_('ter_' + chave + '_' + seg + '_' + fim, function () {
       var manifestos = repoLerManifestos_(), terceiros = repoLerTerceiros_();
-      var semanas = resumirSemanas(manifestos, terceiros, desde, fim, false);
+      var semanas = semanasDoRecorte_(manifestos, terceiros, desde, seg, fim, pers);
       var auditoria = repoFretePronto_() ? auditoriaFreteCache_(seg, fim) : null;
 
-      var notas = [];
-      if (repoNotasPronto_()) {
-        var grupo = semanas[semanas.length - 1].linhas.filter(function (g) { return g.chave === chave; })[0];
-        if (grupo) {
-          var alvo = normalizar(grupo.apelido), importacoes = repoLerImportacoes_();
-          repoLerNotas_().forEach(function (n) {
-            if (normalizar(n.terceiro) !== alvo || n.inicio > fim || n.fim < seg) return;
-            notas.push(Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes) }));
-          });
-        }
-      }
-      var r = montarAuditoriaTerceiro(semanas, chave, auditoria, notas);
-      if (!r) throw new Error('Este terceiro não tem manifestos na semana de ' + isoParaBR(seg) + '.');
+      var grupo = semanas[semanas.length - 1].linhas.filter(function (g) { return g.chave === chave; })[0];
+      var notas = grupo ? notasDoTerceiro_(grupo.apelido, seg, fim, manifestos, terceiros, repoNotasPronto_() ? repoLerNotas_() : [], repoLerImportacoes_()) : [];
+      var r = montarAuditoriaTerceiro(semanas, chave, auditoria, notas, { personalizado: pers });
+      if (!r) throw new Error('Este terceiro não tem manifestos ' + (pers ? 'no período de ' + isoParaBR(seg) + ' a ' + isoParaBR(fim) : 'na semana de ' + isoParaBR(seg)) + '.');
       r.freteConfigurado = !!auditoria;
       r.lidoEm = agoraTexto_('dd/MM/yyyy HH:mm');
       return r;
@@ -488,7 +562,8 @@ function dossieFrete(manifesto) {
         manifesto: num, auditoria: auditoria, terceiro: t ? t.apelido : '',
         santri: m ? {
           empresa: m.empresa, status: m.status, cadastro: m.cadastro, baixa: m.baixa, motorista: m.motorista, veiculo: m.veiculo, valor: m[CONFIG.CAMPO_VALOR],
-          campoValor: tituloCampo(CONFIG.CAMPO_VALOR), entregas: m.qtdEntregas, enderecos: m.qtdEnderecos, importacao: m.importacao, arquivo: m.arquivo, linhaArquivo: m.linhaArquivo
+          campoValor: tituloCampo(CONFIG.CAMPO_VALOR), entregas: m.qtdEntregas, enderecos: m.qtdEnderecos, importacao: m.importacao, arquivo: m.arquivo, linhaArquivo: m.linhaArquivo,
+          pesoProdutos: m.pesoProdutos, capacidade: m.capacidade, lotacao: m.lotacao, valorProdutos: m.valorProdutos, kmRodados: m.kmRodados
         } : null,
         removidas: removidas.map(function (l) { return { pedido: l.pedido, valor: l.valor, valorPago: l.valorPago, linhaOrigem: l.linhaOrigem, removidoEm: l.alteradoEm }; }),
         pedidosEmOutros: pedidosOutros, notas: notas, origem: origemFrete_(sincs)

@@ -28,6 +28,17 @@ function numeroBR(v) {
   return Number(s);
 }
 
+/**
+ * Número inteiro de identificação (manifesto, pedido). Além de 175259, aceita o texto "175.259" (ponto de milhar, como a planilha
+ * mostra): em numeroBR isso viraria 175,259 e o manifesto seria descartado por não ser inteiro. Vazio ou inválido → null.
+ */
+function inteiroBR(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  var s = String(v == null ? '' : v).trim();
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ''));
+  return numeroBR(s);
+}
+
 function arredondar2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }

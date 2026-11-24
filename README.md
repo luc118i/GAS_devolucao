@@ -71,6 +71,12 @@ separados por `/`. Para tirar um terceiro da lista sem apagar, escreva `Não` em
 - **Manifestos por semana:** navegação por semana, total, manifestos, terceiros e em aberto. Uma linha por
   terceiro do cadastro, inclusive os sem manifesto. Clicar abre os manifestos e a origem de cada um.
 - **Mês:** terceiros × semanas que começam no mês, no formato da aba mensal, com totais.
+- **Relatório de serviços (para o contador):** na página do terceiro, "Gerar relatório para a nota" monta uma folha A4 (logo, título, dados do prestador, resumo com o valor total, lista de manifestos, observações e rodapé com empresa/CNPJ) para imprimir ou salvar em PDF. Usa o período aberto, exclui cancelados e avisa se houver manifesto em aberto. Os dados do rodapé ficam em `CONFIG.EMPRESA` (Config.js).
+- **Calendário de análise (navbar):** um único período (semana, mês ou data de corte) que vale para a lista de manifestos e para a auditoria de frete; mudar o período numa tela vale para a outra.
+- **Período com data de corte:** no calendário do navbar, "Período com data de corte" aceita de qualquer data a qualquer data (até 70 dias),
+  pela Data de cadastro do manifesto. Serve para pagamento que não segue a semana de segunda a domingo, como de quinta até a segunda seguinte
+  (ao escolher uma quinta, a segunda seguinte já vem preenchida). A lista, os avisos e a página do terceiro valem para o período, e as setas
+  andam o mesmo número de dias. Não compara com a média semanal. A tela de Auditoria de frete continua por semana ou mês.
 - **Importar relatório:** envio, conferência e confirmação.
 - **Importações:** histórico dos arquivos gravados.
 
@@ -204,6 +210,9 @@ ENTREGA = R$ 95 de base, podendo chegar a R$ 150 conforme distância ou dificuld
 | Acima do teto | Entrega acima de R$ 150 (sempre pede atenção, mesmo com motivo). |
 | Abaixo da base | Custo menor que a tarifa (ex.: R$ 55). |
 | Tipo especial | NOTURNA e INTER ESTADUAL (valor fixo). |
+| Motoboy na tabela | Entrega de **motoboy** (coluna Motorista da planilha de frete = "MOTOBOY") com custo igual ao **mínimo de R$ 55 por entrega** (`motoboyMinimo` em `TARIFAS`). |
+| Motoboy abaixo do mínimo | Custo menor que R$ 55. Pede revisão e vira aviso no manifesto, na página do terceiro e na lista. |
+| Motoboy acima do mínimo | Custo maior que R$ 55. Por ser um mínimo, não exige motivo (com motivo escrito, aparece como justificado). O teto de R$ 150 continua valendo. |
 | Sem tarifa na data | Pedido anterior à primeira vigência cadastrada: o app não julga. Para auditar o período antigo, acrescente as tarifas antigas em `TARIFAS`. |
 
 **Planilha de pedidos** (aba da tela *Auditoria de frete*): uma linha por pedido, com filtro por coluna (lista de valores com contagem e busca,

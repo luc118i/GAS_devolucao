@@ -102,7 +102,8 @@
   var PRESETS = [
     ['semjust', 'Acima da tarifa, sem motivo', semMotivo],
     ['just', 'Acima da tarifa, com motivo', comMotivo],
-    ['abaixo', 'Abaixo da tarifa', function (r) { return r.situacao === 'ABAIXO_DA_BASE'; }],
+    ['abaixo', 'Abaixo da tarifa', function (r) { return r.situacao === 'ABAIXO_DA_BASE' || r.situacao === 'MOTOBOY_ABAIXO_DO_MINIMO'; }],
+    ['moto', 'Motoboy acima do mínimo', function (r) { return r.situacao === 'MOTOBOY_ACIMA_DO_MINIMO'; }],
     ['tabela', 'Na tabela', function (r) { return r.situacao === 'NA_TABELA'; }],
     ['fora', 'Fora da regra', function (r) { return r.situacao === 'ESPECIAL' || r.situacao === 'SEM_TARIFA' || r.situacao === 'SEM_CUSTO'; }],
     ['todos', 'Todos', function () { return true; }]

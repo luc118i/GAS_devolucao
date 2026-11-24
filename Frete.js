@@ -30,6 +30,11 @@ function celulaFrete_(linha, mapa, id) {
   return c ? linha[c - 1] : '';
 }
 
+/** O pedido é de motoboy? A planilha de frete identifica pelo nome na coluna Motorista ("MOTOBOY"). */
+function ehMotoboy_(l) {
+  return /\bMOTO ?BOY\b/.test(normalizar(l && l.motorista));
+}
+
 /** O texto do Motivo explica de fato? "-", ".", "0", "x" ou "ok" são só preenchimento e não justificam nada (exige ao menos 3 letras). */
 function temMotivo_(texto) {
   return normalizar(texto).replace(/[^A-Z]/g, '').length >= 3;
@@ -54,18 +59,19 @@ function valorDaTabela(tipo, peso, custo) {
 /**
  * Converte a aba de origem (matriz de valores) em linhas de frete.
  * Datas já devem vir como texto "yyyy-MM-dd" (quem lê a planilha converte).
- * @return {{linhas: Object[], ignoradas: number, reservadas: number, avisos: string[], linhaCabecalho: number}}
+ * @param {string} [desde] yyyy-MM-dd: só entram os pedidos com data a partir daí (sincronização do mês atual). Sem data, entra tudo.
+ * @return {{linhas: Object[], ignoradas: number, reservadas: number, avisos: string[], linhaCabecalho: number, foraDaJanela: number}}
  */
-function interpretarOrigemFrete(valores) {
+function interpretarOrigemFrete(valores, desde) {
   var cab = acharCabecalhoFrete(valores);
   if (cab.faltando.length) {
     throw new Error('A aba de frete não tem as colunas: ' + cab.faltando.join(', ') + '. Confira se a planilha ou o layout mudou (CONFIG.FRETE.COLUNAS).');
   }
-  var linhas = [], contagem = {}, ignoradas = 0, reservadas = 0, avisos = [], datasRuins = 0;
+  var linhas = [], contagem = {}, ignoradas = 0, reservadas = 0, avisos = [], datasRuins = 0, foraDaJanela = 0;
   for (var i = cab.linha; i < valores.length; i++) {
     var v = valores[i], c = function (id) { return celulaFrete_(v, cab.mapa, id); };
     var vazio = function (x) { return x === '' || x === null || x === undefined; };
-    var manifesto = numeroBR(c('manifesto'));
+    var manifesto = inteiroBR(c('manifesto'));
     var pedidoBruto = String(c('pedido') == null ? '' : c('pedido')).trim();
     var algumDado = !vazio(c('pedido')) || !vazio(c('valor')) || !vazio(c('valorPago')) || !vazio(c('data')) || !vazio(c('tipo'));
     if (manifesto === null || manifesto <= 0 || Math.round(manifesto) !== manifesto) {
@@ -73,7 +79,7 @@ function interpretarOrigemFrete(valores) {
       continue;
     }
     if (!algumDado) { reservadas++; continue; } // número de manifesto digitado antes de existirem pedidos
-    var dia = dataHoraBR(c('data')), pedidoNum = numeroBR(pedidoBruto);
+    var dia = dataHoraBR(c('data')), pedidoNum = inteiroBR(pedidoBruto);
     if (dia && dia.invalida) datasRuins++;
     var peso = numeroBR(c('peso')), custo = numeroBR(c('custo'));
     var l = {
@@ -85,6 +91,7 @@ function interpretarOrigemFrete(valores) {
       valorPago: numeroBR(c('valorPago')), extra: numeroBR(c('extra')), motivo: textoSeguro(c('motivo'), 300),
       responsavel: textoSeguro(c('responsavel'), 100), linhaOrigem: i + 1
     };
+    if (desde && l.data && l.data < desde) { foraDaJanela++; continue; }
     var base = manifesto + '|' + (l.pedido || 'L' + l.linhaOrigem);
     contagem[base] = (contagem[base] || 0) + 1;
     l.chave = base + '|' + contagem[base];
@@ -92,7 +99,7 @@ function interpretarOrigemFrete(valores) {
   }
   if (ignoradas) avisos.push(ignoradas + ' linha(s) com dados mas sem número de manifesto válido ficaram de fora.');
   if (datasRuins) avisos.push(datasRuins + ' linha(s) com data inválida na planilha de frete.');
-  return { linhas: linhas, ignoradas: ignoradas, reservadas: reservadas, avisos: avisos, linhaCabecalho: cab.linha };
+  return { linhas: linhas, ignoradas: ignoradas, reservadas: reservadas, avisos: avisos, linhaCabecalho: cab.linha, foraDaJanela: foraDaJanela };
 }
 
 // ── sincronização: o que mudou na planilha de frete desde a última leitura ──
@@ -129,9 +136,10 @@ var TITULO_CAMPO_FRETE_ = (function () {
  * @param {Object[]} lidas   linhas de interpretarOrigemFrete
  * @param {Object[]} atuais  linhas gravadas (com `_linha`)
  * @param {{id: string, quando: string, usuario: string}} meta
+ * @param {string} [desde] yyyy-MM-dd: leitura só do período a partir desta data. O que é anterior não foi lido, então nunca vira "Removido".
  * @return {{finais: Object[], hist: Object[], resumo: Object}}
  */
-function aplicarSincronizacaoFrete(lidas, atuais, meta) {
+function aplicarSincronizacaoFrete(lidas, atuais, meta, desde) {
   var porChave = {}, vistas = {};
   atuais.forEach(function (a) { porChave[a.chave] = a; });
   var baseInicial = !atuais.length;
@@ -166,6 +174,7 @@ function aplicarSincronizacaoFrete(lidas, atuais, meta) {
   atuais.forEach(function (a) {
     if (vistas[a.chave]) return;
     if (a.situacao === 'Removido') { finais.push(a); return; }
+    if (desde && a.data && a.data < desde) { finais.push(a); return; }   // fora da janela lida: não dá para saber se sumiu
     resumo.removidas++;
     evento('REMOVIDO', a, 'linha', 'tipo ' + (a.tipo || '—') + ' · tabela ' + textoFrete_(a.valor) + ' · pago ' + textoFrete_(a.valorPago), '(não está mais na planilha)');
     finais.push(Object.assign({}, a, { situacao: 'Removido', ultimaLeitura: a.ultimaLeitura, alteradoEm: meta.quando, sincronizacao: meta.id }));
@@ -207,16 +216,18 @@ function tarifaVigente(iso) {
 
 var ROTULO_SITUACAO_PEDIDO = {
   NA_TABELA: 'Na tabela', JUSTIFICADO: 'Acima da base, com motivo', SEM_JUSTIFICATIVA: 'Acima da base, sem motivo', ACIMA_DO_TETO: 'Acima do teto (R$ 150)',
-  ABAIXO_DA_BASE: 'Abaixo da base', ESPECIAL: 'Valor fixo (noturna / interestadual)', SEM_TARIFA: 'Anterior à tarifa atual', SEM_CUSTO: 'Custo não informado'
+  ABAIXO_DA_BASE: 'Abaixo da base', MOTOBOY_ABAIXO_DO_MINIMO: 'Motoboy abaixo do mínimo', MOTOBOY_ACIMA_DO_MINIMO: 'Motoboy acima do mínimo', ESPECIAL: 'Valor fixo (noturna / interestadual)', SEM_TARIFA: 'Anterior à tarifa atual', SEM_CUSTO: 'Custo não informado'
 };
 
 /** Explicação de cada justificativa de pedido, para a tela. `nivel`: erro = problema, ok = sem pendência, neutro = informativo. */
 var EXPLICACAO_SITUACAO_PEDIDO = {
-  NA_TABELA: 'O custo do pedido é igual à tarifa (tonelada R$ 110; entrega R$ 95).',
+  NA_TABELA: 'O custo do pedido é igual à tarifa (tonelada R$ 110; entrega R$ 95; motoboy, o mínimo de R$ 55 por entrega).',
   JUSTIFICADO: 'A entrega custa mais que a base de R$ 95 (distância ou dificuldade) e a coluna Motivo explica o porquê.',
   SEM_JUSTIFICATIVA: 'O custo está acima da tarifa e a coluna Motivo está vazia. Precisa de justificativa.',
   ACIMA_DO_TETO: 'A entrega custa mais que R$ 150, o limite normal. Exige atenção mesmo com motivo.',
   ABAIXO_DA_BASE: 'O custo é menor que a tarifa (por exemplo, entregas simples de R$ 55). Não exige justificativa.',
+  MOTOBOY_ABAIXO_DO_MINIMO: 'Entrega de motoboy com custo menor que o mínimo (R$ 55 por entrega). Peça para conferir se o valor está certo.',
+  MOTOBOY_ACIMA_DO_MINIMO: 'Entrega de motoboy com custo acima do mínimo de R$ 55. Por ser um mínimo, não exige motivo; se houver motivo escrito, o pedido aparece como justificado.',
   ESPECIAL: 'Entregas noturnas e interestaduais têm valor fixo e não seguem a tarifa de tonelada e entrega.',
   SEM_TARIFA: 'A data do pedido é anterior à tarifa cadastrada (a partir de 01/09/2026): não há regra para conferir.',
   SEM_CUSTO: 'O pedido não tem o custo da tabela (coluna "Custo por").'
@@ -236,12 +247,16 @@ function avaliarPedidoFrete(l) {
   var ehTon = tipo === 'TONELADA', ehEnt = tipo === 'ENTREGA';
   if (!ehTon && !ehEnt) return r('ESPECIAL', 'neutro', 'Tipo ' + (l.tipo || 'não informado') + ': valor fixo fora da tabela de tonelada e entrega.');
   if (typeof l.custo !== 'number') return r('SEM_CUSTO', 'aviso', 'Pedido sem o custo da tabela (coluna "Custo por").');
-  var ref = ehTon ? tar.tonelada : tar.entregaBase, dif = arredondar2(l.custo - ref);
+  // Motoboy: a referência é o mínimo por entrega, não a base de R$ 95.
+  var motoboy = ehEnt && ehMotoboy_(l) && typeof tar.motoboyMinimo === 'number';
+  var ref = ehTon ? tar.tonelada : motoboy ? tar.motoboyMinimo : tar.entregaBase, dif = arredondar2(l.custo - ref);
   var valorRef = valorDaTabela(l.tipo, l.peso, ref), excesso = valorRef !== null ? Math.max(0, arredondar2(valorTabelaLinha_(l) - valorRef)) : 0;
-  if (Math.abs(dif) < 0.005) return r('NA_TABELA', 'ok', 'Custo igual à tarifa (' + moedaBR_(ref) + (ehTon ? ' por tonelada' : ' por entrega') + ').', ref, 0, 0);
+  if (Math.abs(dif) < 0.005) return r('NA_TABELA', 'ok', (motoboy ? 'Custo igual ao mínimo do motoboy (' : 'Custo igual à tarifa (') + moedaBR_(ref) + (ehTon ? ' por tonelada' : ' por entrega') + ').', ref, 0, 0);
+  if (dif < 0 && motoboy) return r('MOTOBOY_ABAIXO_DO_MINIMO', 'aviso', 'Motoboy: custo ' + moedaBR_(l.custo) + ' abaixo do mínimo de ' + moedaBR_(ref) + ' por entrega.', ref, dif, 0);
   if (dif < 0) return r('ABAIXO_DA_BASE', 'neutro', 'Custo ' + moedaBR_(l.custo) + ' abaixo da tarifa (' + moedaBR_(ref) + ').', ref, dif, 0);
   if (ehEnt && l.custo > tar.entregaMax + 0.005) return r('ACIMA_DO_TETO', 'erro', 'Custo ' + moedaBR_(l.custo) + ' acima do teto da entrega (' + moedaBR_(tar.entregaMax) + ')' + (temMotivo_(l.motivo) ? '. Motivo informado: ' + l.motivo : ', sem motivo') + '.', ref, dif, excesso);
-  if (temMotivo_(l.motivo)) return r('JUSTIFICADO', 'ok', 'Custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima da ' + (ehTon ? 'tarifa' : 'base') + '. Motivo: ' + l.motivo + '.', ref, dif, excesso);
+  if (temMotivo_(l.motivo)) return r('JUSTIFICADO', 'ok', 'Custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima da ' + (ehTon ? 'tarifa' : motoboy ? 'mínimo' : 'base') + '. Motivo: ' + l.motivo + '.', ref, dif, excesso);
+  if (motoboy) return r('MOTOBOY_ACIMA_DO_MINIMO', 'neutro', 'Motoboy: custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima do mínimo de ' + moedaBR_(ref) + '. Por ser um mínimo, não exige motivo.', ref, dif, excesso);
   return r('SEM_JUSTIFICATIVA', 'erro', 'Custo ' + moedaBR_(l.custo) + ', ' + moedaBR_(dif) + ' acima da ' + (ehTon ? 'tarifa' : 'base') + ' (' + moedaBR_(ref) + '), sem motivo registrado.', ref, dif, excesso);
 }
 
@@ -294,6 +309,7 @@ var ROTULOS_FRETE = {
   FORA_DA_BASE: { rotulo: 'Santri não importado', nivel: 'neutro', explicacao: 'Nenhum relatório do Santri importado cobre essa data, então não dá para conferir este manifesto. Importe o relatório do período.' },
   VALOR_PAGO_MULTIPLO: { rotulo: 'Valor pago em mais de uma linha', nivel: 'aviso', explicacao: 'O Valor Pago aparece em mais de uma linha do manifesto e a soma não bate com a tabela. Confira se não foi pago duas vezes.' },
   PAGAMENTO_DIVIDIDO: { rotulo: 'Pagamento dividido', nivel: 'info', explicacao: 'O Valor Pago está em mais de uma linha, mas a soma bate com a tabela: provavelmente foi pago em partes.' },
+  MOTOBOY_ABAIXO_DO_MINIMO: { rotulo: 'Motoboy abaixo do mínimo', nivel: 'aviso', explicacao: 'Um pedido de motoboy tem custo menor que o mínimo de R$ 55 por entrega. Confira se o valor lançado está certo.' },
   TABELA_DIVERGE: { rotulo: 'Tabela fora do cálculo', nivel: 'aviso', explicacao: 'O Valor da tabela de um pedido difere do cálculo (entrega = custo fixo; tonelada = peso ÷ 1000 × custo).' },
   PEDIDO_EM_OUTRO_MANIFESTO: { rotulo: 'Pedido em outro manifesto', nivel: 'info', explicacao: 'O mesmo pedido também foi lançado em outro manifesto. Pode ser nova tentativa de entrega, ou cobrança em duplicidade.' },
   EXTRA_SEM_MOTIVO: { rotulo: 'Extra manual sem motivo', nivel: 'info', explicacao: 'Há Extra manual lançado em um pedido, mas a coluna Motivo está vazia.' },
@@ -365,6 +381,7 @@ function auditarManifestoFrete(m, linhas, ctx) {
     if (l.pedido && ctx.pedidoEmOutros && ctx.pedidoEmOutros[l.pedido] && ctx.pedidoEmOutros[l.pedido].length) {
       alertas.push({ codigo: 'PEDIDO_EM_OUTRO_MANIFESTO', texto: 'Pedido também está no(s) manifesto(s) ' + ctx.pedidoEmOutros[l.pedido].join(', ') });
     }
+    if (avaliarPedidoFrete(l).situacao === 'MOTOBOY_ABAIXO_DO_MINIMO') alertas.push({ codigo: 'MOTOBOY_ABAIXO_DO_MINIMO', texto: 'Motoboy com custo ' + moedaBR_(l.custo) + ', abaixo do mínimo de ' + moedaBR_(tarifaVigente(l.data).motoboyMinimo) + ' por entrega' });
     if (typeof l.valor !== 'number' && calc !== null) alertas.push({ codigo: 'TABELA_AUSENTE', texto: 'Sem valor da tabela na planilha (usado o cálculo: ' + moedaBR_(calc) + ')' });
     if (typeof l.extra === 'number' && l.extra !== 0 && !temMotivo_(l.motivo)) alertas.push({ codigo: 'EXTRA_SEM_MOTIVO', texto: 'Extra manual sem motivo' });
     return {
@@ -526,6 +543,8 @@ function auditarFretePeriodo(manifestos, fretes, terceiros, importacoes, de, ate
 
   manifestos.forEach(function (m) {
     if (m.semana < segundaDaSemana(de) || m.semana > ate) return;
+    var dm0 = dataHoraBR(m.cadastro);
+    if (dm0 && !dm0.invalida && (dm0.iso < de || dm0.iso > ate)) return;   // período que não começa na segunda (data de corte): vale a data do manifesto
     doSantri[m.manifesto] = true;
     // Sem Adicional manual no Santri e sem nenhum pedido na planilha de frete: não há frete a conferir (motorista da casa ou ainda sem baixa).
     var vSantri = m[CONFIG.CAMPO_VALOR];
