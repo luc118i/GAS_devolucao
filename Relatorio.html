@@ -57,7 +57,8 @@
   .rel-assina span { display: block; font-size: 9.5pt; color: #555; }
   .rel-assina strong { color: var(--rel-escuro); }
   .rel-rodape { margin-top: 18px; padding-top: 6px; border-top: 1.5px solid var(--rel-cor); font-size: 8.5pt; color: #555; text-align: center; line-height: 1.35; }
-  .rel-rodape b { color: #222; }
+  .rel-rodape b { color: #222; letter-spacing: .3px; }
+  .rel-rodape-nome { font-size: 9pt; margin-bottom: 1px; }
   @media print {
     @page { size: A4; margin: 16mm 14mm 24mm; @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8.5pt Arial, sans-serif; color: #555; } }
     .rel-barra, .rel-sel { display: none !important; }
@@ -97,7 +98,7 @@
       return String(a.cadastro || '').split(' ')[0].split('/').reverse().join('') < String(b.cadastro || '').split(' ')[0].split('/').reverse().join('') ? -1 : 1;
     });
     var abertos = lista.filter(function (m) { return !baixado(m); });
-    var nCancel = d.manifestos.filter(cancelado).length, nFora = d.manifestos.filter(function (m) { return !cancelado(m) && !escolhidos[m.manifesto]; }).length;
+    var nCancel = d.manifestos.filter(cancelado).length;
     var total = lista.reduce(function (a, m) { return a + (typeof m.valor === 'number' ? m.valor : 0); }, 0);
     var entregas = lista.reduce(function (a, m) { return a + (typeof m.entregas === 'number' ? m.entregas : 0); }, 0);
     var logo = document.querySelector('.marca img');
@@ -116,7 +117,7 @@
 
     var resumo = secao('Resumo do período', [
       h('table', { class: 'rel-dt' }, h('tbody', {}, [
-        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : '') + (nFora ? ' (' + nFora + ' fora desta nota)' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
+        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
       ])),
       h('div', { class: 'rel-total' }, [h('span', {}, 'Valor total dos serviços'), h('strong', {}, moeda(total))]),
       abertos.length ? h('div', { class: 'rel-aviso' }, abertos.length + (abertos.length > 1 ? ' manifestos ainda estão em aberto' : ' manifesto ainda está em aberto') + ' (sem baixa no sistema de entregas). O valor deles pode mudar até a baixa; confirme antes de emitir a nota.') : null
@@ -141,15 +142,14 @@
     ])]);
 
     var assina = h('div', { class: 'rel-assina' }, [
-      h('span', {}, 'Emitido em ' + agora() + (SR.cfg && SR.cfg.usuario ? ' por ' + SR.cfg.usuario : '')),
-      h('strong', {}, emp.nome || 'Soreparos')
+      h('span', {}, 'Emitido em ' + agora() + (SR.cfg && SR.cfg.usuario ? ' por ' + SR.cfg.usuario : ''))
     ]);
 
     var linhas = [];
     if (emp.razaoSocial || emp.nome) linhas.push(h('b', {}, emp.razaoSocial || emp.nome));
-    if (emp.cnpj) linhas.push((linhas.length ? ' · ' : '') + 'CNPJ: ' + emp.cnpj);
+    if (emp.cnpj) linhas.push((linhas.length ? ' · ' : '') + 'CNPJ ' + emp.cnpj);
     var l2 = [emp.endereco, emp.contato].filter(Boolean).join(' · ');
-    var rodape = h('div', { class: 'rel-rodape' }, [h('div', {}, linhas), l2 ? h('div', {}, l2) : null]);
+    var rodape = h('div', { class: 'rel-rodape' }, [h('div', { class: 'rel-rodape-nome' }, linhas), l2 ? h('div', {}, l2) : null]);
 
     return h('div', { class: 'rel-folha' }, [cab, prestador, resumo, tabela, obs, assina, rodape]);
   }

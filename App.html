@@ -190,12 +190,29 @@
   /** Muda o período e avisa as telas (cada uma recarrega agora, se está à vista, ou na próxima vez que for aberta). */
   function definirPeriodo(novo) {
     Object.keys(novo).forEach(function (k) { per[k] = novo[k]; });
+    guardarPeriodo();
     renderPeriodo();
     ouvintesPeriodo.forEach(function (f) { f(); });
   }
   function aoMudarPeriodo(f) { ouvintesPeriodo.push(f); }
+  // A posição do calendário fica guardada neste navegador (só o modo e as datas; nada sai daqui).
+  var CHAVE_PERIODO = 'sr.calendario.v1';
+  function guardarPeriodo() {
+    try { localStorage.setItem(CHAVE_PERIODO, JSON.stringify({ modo: per.modo, inicio: per.inicio, mes: per.mes, de: per.de, ate: per.ate })); } catch (e) { /* navegador sem armazenamento: segue sem guardar */ }
+  }
+  function restaurarPeriodo() {
+    try {
+      var g = JSON.parse(localStorage.getItem(CHAVE_PERIODO) || 'null');
+      if (!g || ['semana', 'mes', 'periodo'].indexOf(g.modo) < 0) return;
+      var iso = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ''); };
+      if (g.modo === 'semana' && iso(g.inicio)) { per.modo = 'semana'; per.inicio = segunda(g.inicio); }
+      else if (g.modo === 'mes' && /^\d{4}-\d{2}$/.test(g.mes || '')) { per.modo = 'mes'; per.mes = g.mes; if (iso(g.inicio)) per.inicio = segunda(g.inicio); }
+      else if (g.modo === 'periodo' && iso(g.de) && iso(g.ate) && g.ate >= g.de && diasEntreIso(g.de, g.ate) <= 69) { per.modo = 'periodo'; per.de = g.de; per.ate = g.ate; if (iso(g.inicio)) per.inicio = segunda(g.inicio); }
+    } catch (e) { /* valor inválido ou sem armazenamento: começa na semana atual */ }
+  }
   function iniciarPeriodo(hoje) {
     per.hoje = hoje; per.inicio = segunda(hoje); per.mes = per.inicio.slice(0, 7);
+    restaurarPeriodo();
     renderPeriodo();
   }
   function fecharPop() { $('popPeriodo').classList.add('oculto'); $('btnPeriodo').setAttribute('aria-expanded', 'false'); }

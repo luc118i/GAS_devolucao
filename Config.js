@@ -4,13 +4,13 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-24 r19 (notas: manifestos escolhidos e pagamento)',
+  VERSAO: '2026-11-24 r20 (notas: conferência fluida, seleção e leitura de arquivo)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
   NOME_APP: 'SR_dados/Controle de terceirizados',
-  /** Dados que aparecem no cabeçalho e no rodapé do relatório de serviços. Campo vazio não aparece. PREENCHA razaoSocial, cnpj, endereco e contato. */
-  EMPRESA: { nome: 'Soreparos', razaoSocial: '', cnpj: '', endereco: '', contato: '' },
+  /** Dados que aparecem no cabeçalho e no rodapé do relatório de serviços. Campo vazio não aparece. Falta preencher `contato` (telefone/e-mail), se quiser que apareça. */
+  EMPRESA: { nome: 'Soreparos', razaoSocial: 'SR ACABAMENTOS E MATERIAIS PARA CONSTRUCAO LTDA', cnpj: '26.443.804/0001-59', endereco: 'SIA Trecho 1, S/N, Lote 1010/1040, Zona Industrial (Guará), Brasília/DF · CEP 71.200-010', contato: '' },
 
   FAVICON_URL: 'https://cdn.soreparos.com.br/wp-content/uploads/2026/10/Ico-SR-PNG-300x300.png',
 

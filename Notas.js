@@ -61,7 +61,6 @@ function normalizarNota(b) {
     n.inicio = ini; n.fim = fim;
     if (diasEntre(ini, fim) + 1 > 70) erros.push('Período maior que 70 dias.');
     else {
-      if (segundaDaSemana(ini) !== ini || somarDias(ini, 6) !== fim) avisos.push('O período não é uma semana de segunda a domingo (' + isoParaBR(ini) + ' a ' + isoParaBR(fim) + ').');
       if (n.emissao && dataHoraBR(n.emissao).iso < fim) avisos.push('A nota foi emitida antes do fim do período que ela cobre.');
     }
   }
@@ -224,7 +223,8 @@ function conferirNota(nota, manifestos, terceiros, importacoes, pagamentos) {
   var doPeriodo = [];
   manifestos.forEach(function (m) {
     var d = dataHoraBR(m.cadastro);
-    var pedido = nota.extras && nota.extras.indexOf(Number(m.manifesto)) >= 0;   // escolhido pelo número: entra mesmo fora do período
+    // o que foi escolhido (pelo número ou já registrado na NF) entra mesmo fora do período gravado na nota
+    var pedido = (nota.extras && nota.extras.indexOf(Number(m.manifesto)) >= 0) || !!(escolha && escolha[m.manifesto]);
     if (!d || d.invalida || ((d.iso < nota.inicio || d.iso > nota.fim) && !pedido)) return;
     var t = vincularTerceiro(m, idx).terceiro;
     if (t && normalizar(t.apelido) === alvo) doPeriodo.push({ m: m, dia: d.iso });

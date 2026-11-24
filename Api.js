@@ -246,7 +246,13 @@ function prepararNota_(bruta) {
   if (Array.isArray(bruta && bruta.extras)) r.n.extras = bruta.extras.map(Number).filter(function (x) { return x > 0; }).slice(0, 200);
   if (Array.isArray(bruta && bruta.selecionados)) r.n.selecionados = bruta.selecionados.map(Number).filter(function (x) { return x > 0; }).slice(0, 500);
   var pagamentos = estadoPagamentos(repoLerPagamentos_());
-  var conferencia = r.n.inicio && r.n.valor ? conferirNota(r.n, repoLerManifestos_(), terceiros, repoLerImportacoes_(), pagamentos) : null;
+  var conferencia = null;
+  if (r.n.inicio && r.n.valor) {
+    // só a janela do período e os manifestos escolhidos/já cobertos pela NF: não a aba inteira a cada conferência
+    var numeros = (r.n.selecionados || []).concat(r.n.extras || [], Object.keys(pagamentos.porNota[r.n.chave] || {}).map(Number));
+    var manifestos = repoLerManifestosDe_(repoLerManifestosLeves_(), segundaDaSemana(r.n.inicio), r.n.fim, numeros);
+    conferencia = conferirNota(r.n, manifestos, terceiros, repoLerImportacoes_(), pagamentos);
+  }
   return { n: r.n, erros: r.erros, avisos: r.avisos, conferencia: conferencia, pagamentos: repoPagamentosPronto_() };
 }
 
@@ -255,16 +261,35 @@ function listarNotas() {
   return api_('listarNotas', function () {
     if (!repoPronto_()) throw new Error('As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.');
     if (!repoNotasPronto_()) return { pronto: false, notas: [], terceiros: [] };
-    var terceiros = repoLerTerceiros_(), manifestos = repoLerManifestos_(), importacoes = repoLerImportacoes_(), pagamentos = estadoPagamentos(repoLerPagamentos_());
-    var notas = repoLerNotas_().sort(function (a, b) { return chaveDataHora_(b.emissao) < chaveDataHora_(a.emissao) ? -1 : 1; }).slice(0, 200).map(function (n) {
-      return Object.assign({}, n, { conferencia: conferirNota(n, manifestos, terceiros, importacoes, pagamentos) });
-    });
-    return {
-      pronto: true, pagamentos: repoPagamentosPronto_(), notas: notas, hoje: agoraTexto_('yyyy-MM-dd'),
-      terceiros: terceiros.filter(function (t) { return t.ativo !== false && t.apelido; }).map(function (t) { return { apelido: t.apelido, placas: t.placas }; }),
-      campoValor: tituloCampo(CONFIG.CAMPO_VALOR)
-    };
+    return comCache_('notas_lista', calcularListaNotas_);
   });
+}
+
+/** Detalhe de uma NF registrada (manifestos e dias): buscado só quando a nota é aberta, para a lista carregar leve. */
+function detalheNota(chave) {
+  return api_('detalheNota', function () {
+    exigirNotas_();
+    var n = repoLerNotas_().filter(function (x) { return x.chave === chave; })[0];
+    if (!n) throw new Error('Nota não encontrada. Atualize a lista.');
+    var pagamentos = estadoPagamentos(repoLerPagamentos_());
+    var numeros = Object.keys(pagamentos.porNota[n.chave] || {}).map(Number);
+    var manifestos = repoLerManifestosDe_(repoLerManifestosLeves_(), segundaDaSemana(n.inicio), n.fim, numeros);
+    return { n: n, conferencia: conferirNota(n, manifestos, repoLerTerceiros_(), repoLerImportacoes_(), pagamentos) };
+  });
+}
+
+function calcularListaNotas_() {
+  var terceiros = repoLerTerceiros_(), manifestos = repoLerManifestos_(), importacoes = repoLerImportacoes_(), pagamentos = estadoPagamentos(repoLerPagamentos_());
+  var notas = repoLerNotas_().sort(function (a, b) { return chaveDataHora_(b.emissao) < chaveDataHora_(a.emissao) ? -1 : 1; }).slice(0, 200).map(function (n) {
+    var c = conferirNota(n, manifestos, terceiros, importacoes, pagamentos);
+    // a lista só precisa do resumo; manifestos e dias vêm no detalhe
+    return Object.assign({}, n, { conferencia: { status: c.status, resumo: c.resumo, total: c.total, diferenca: c.diferenca, qtd: c.qtd, abertos: c.abertos, semCobertura: c.diasSemCobertura.length } });
+  });
+  return {
+    pronto: true, pagamentos: repoPagamentosPronto_(), notas: notas, hoje: agoraTexto_('yyyy-MM-dd'),
+    terceiros: terceiros.filter(function (t) { return t.ativo !== false && t.apelido; }).map(function (t) { return { apelido: t.apelido, placas: t.placas }; }),
+    campoValor: tituloCampo(CONFIG.CAMPO_VALOR)
+  };
 }
 
 /** Lê o texto extraído do PDF da nota e sugere o terceiro. Não grava. */
@@ -279,7 +304,18 @@ function lerNotaPdf(texto) {
 
 /** Confere uma nota digitada antes de registrar. Não grava. */
 function previaNota(bruta) {
-  return api_('previaNota', function () { exigirNotas_(); return prepararNota_(bruta); });
+  return api_('previaNota', function () {
+    exigirNotas_();
+    var b = bruta || {};
+    var chave = 'pv_' + hashCurto_(JSON.stringify([b.terceiro, b.numero, b.emissao, b.valor, b.inicio, b.fim, b.selecionados, b.extras]));
+    return comCache_(chave, function () { return prepararNota_(bruta); });
+  });
+}
+
+/** Resumo curto e estável de um texto, para chaves de cache. */
+function hashCurto_(texto) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(texto));
+  return bytes.slice(0, 12).map(function (x) { return ('0' + ((x < 0 ? x + 256 : x)).toString(16)).slice(-2); }).join('');
 }
 
 /** Registra a nota (se não houver erro) e devolve a conferência. */

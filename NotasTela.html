@@ -2,126 +2,195 @@
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar;
-  var st = { dados: null, promessa: null, preTerceiro: '' };
+  // st.leitura: número da leitura de PDF em curso (ler outro arquivo ou cancelar invalida a anterior)
+  var st = { dados: null, promessa: null, preTerceiro: '', leitura: 0, reqLista: 0, recente: '' };
+  var f = null;   // conferência aberta (formulário + resultado)
 
   var ROTULO = {
     CONFERE: ['ok', 'Confere'], CONFERE_NA_EMISSAO: ['ok', 'Confere na emissão'], INCONCLUSIVO: ['aviso', 'Inconclusivo'],
     NF_MAIOR: ['erro', 'NF maior'], NF_MENOR: ['aviso', 'NF menor'], SEM_MANIFESTOS: ['erro', 'Sem manifestos']
   };
-  function seloStatus(c) { var r = ROTULO[c.status] || ['neutro', c.status]; return SR.selo(r[0], r[1]); }
-  function tomMsg(c) { return (ROTULO[c.status] || ['neutro'])[0] === 'ok' ? 'ok' : (ROTULO[c.status] || ['aviso'])[0] === 'erro' ? 'erro' : 'aviso'; }
-  function difTexto(c) { return c.diferenca === 0 ? SR.moeda(0) : (c.diferenca > 0 ? '+' : '−') + SR.moeda(Math.abs(c.diferenca)).replace('-', ''); }
+  function tomDe(status) { return (ROTULO[status] || ['neutro'])[0]; }
+  function seloStatus(status) { var r = ROTULO[status] || ['neutro', status]; return SR.selo(r[0], r[1]); }
+  function difTexto(d) { return d === 0 ? SR.moeda(0) : (d > 0 ? '+' : '−') + SR.moeda(Math.abs(d)).replace('-', ''); }
+  function arred2(x) { return Math.round(x * 100) / 100; }
+  function tamanho(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+  function emissaoTexto(e) { var t = String(e || ''); return /\s00:00(:00)?$/.test(t) ? t.slice(0, 10) : t.slice(0, 16); }
+  function visivelAgora() { return !$('viewNotas').classList.contains('oculto'); }
+  function esqueleto() { return h('div', { class: 'esqueleto', 'aria-hidden': 'true' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]); }
 
-  /** Resultado da conferência: números, veredito, avisos, dias e manifestos. */
+  // ── linha de manifesto (a mesma na conferência e no detalhe da NF registrada) ─────────────
   /**
-   * Linha de um manifesto na conferência. op.escolher(m, marcado): mostra a caixa "entra nesta NF" (formulário);
-   * op.pagar(m, pago): mostra o botão de marcar/desfazer pago.
+   * op.escolher(m, marcado): linha com caixa de seleção (a linha toda é clicável).
+   * op.pagar(m, pago): botão de marcar/desfazer pago.
+   * A linha é criada uma vez e só atualizada depois, para o foco e a rolagem não se perderem a cada conferência.
    */
-  function linhaManifesto(m, op) {
-    var cancelado = m.status === 'Cancelado';
-    var caixa = null;
-    if (op && op.escolher && !cancelado) {
-      caixa = h('input', { type: 'checkbox', 'aria-label': 'Entra nesta NF: manifesto ' + m.manifesto });
-      caixa.checked = !!m.incluido;
-      caixa.addEventListener('change', function () { op.escolher(m, caixa.checked); });
+  function criarLinha(m, op) {
+    var ref = { m: m, op: op, el: h('div', { class: 'nf-linha' + (op.escolher ? ' com-cx' : '') }) };
+    if (op.escolher) {
+      ref.cx = h('input', { type: 'checkbox' });
+      ref.cx.addEventListener('change', function () { op.escolher(ref.m, ref.cx.checked); });
+      ref.el.addEventListener('click', function (ev) { if (!ev.target.closest('button, input, a')) ref.cx.click(); });
+      ref.el.appendChild(ref.cx);
     }
-    var pagoSelo = cancelado ? null : m.pago ? SR.selo('ok', 'Pago' + (m.notaPaga ? ' · NF ' + m.notaPaga : '')) : SR.selo('neutro', 'Não pago');
-    var botaoPagar = null;
-    if (op && op.pagar && !cancelado) {
-      botaoPagar = h('button', { type: 'button', class: 'btn leve', style: 'padding: 2px 10px; min-height: 0' }, m.pago ? 'Desfazer pago' : 'Marcar pago');
-      botaoPagar.addEventListener('click', function () { botaoPagar.disabled = true; op.pagar(m, !m.pago); });
-    }
-    var fora = m.incluido === false && !cancelado;
-    return h('div', { class: 'man', style: fora ? 'opacity: .62' : '' }, [
-      h('div', { class: 'man-topo' }, [
-        caixa,
-        h('span', { class: 'man-numero' }, 'Manifesto ' + m.manifesto),
-        SR.selo(m.status === 'Baixado' ? 'ok' : cancelado ? 'neutro' : 'aviso', m.status || 'Sem status'),
-        pagoSelo,
-        h('span', { class: 'man-valor' }, m.conta ? SR.moeda(m.valor) : fora ? SR.moeda(m.valor) + ' · fora da NF' : 'não conta')
-      ]),
-      h('div', { class: 'man-linha' }, [h('span', {}, 'Cadastro ' + (m.cadastro || '—')), m.baixa ? h('span', {}, 'Baixa ' + m.baixa) : null, m.veiculo ? h('span', {}, m.veiculo) : null,
-        m.depoisDaEmissao ? SR.selo('aviso', 'Baixado depois da NF') : null, botaoPagar])
-    ]);
+    ref.num = h('span', { class: 'num' });
+    ref.valor = h('span', { class: 'valor' });
+    ref.seloStatus = h('span');
+    ref.seloPago = h('span');
+    ref.seloExtra = h('span');
+    ref.info = h('span');
+    ref.depois = h('span');
+    ref.acao = op.pagar ? h('button', { type: 'button', class: 'nf-acao' }) : null;
+    if (ref.acao) ref.acao.addEventListener('click', function () { op.pagar(ref.m, !ref.m.pago, ref); });
+    ref.el.appendChild(h('div', { style: 'min-width: 0' }, [
+      h('div', { class: 'topo' }, [ref.num, ref.seloStatus, ref.seloPago, ref.seloExtra, ref.valor]),
+      h('div', { class: 'meta' }, [ref.info, ref.depois, ref.acao])
+    ]));
+    atualizarLinha(ref);
+    return ref;
   }
 
-  function blocoConferencia(n, c, avisosNota, op) {
-    var dia = function (iso) { return SR.dataBr(iso).slice(0, 5); };
-    return [
-      h('div', { class: 'painel-total' }, [h('span', {}, 'NF ' + n.numero + ' · ' + SR.moeda(n.valor)), h('strong', {}, seloStatus(c))]),
-      SR.msg(tomMsg(c), c.resumo),
-      h('div', { class: 'indicadores', style: 'grid-template-columns: repeat(2, minmax(0, 1fr))' }, [
-        h('div', { class: 'indicador' }, [h('span', {}, 'Valor da NF'), h('strong', {}, SR.moeda(n.valor))]),
-        h('div', { class: 'indicador' }, [h('span', {}, 'Soma dos manifestos'), h('strong', {}, SR.moeda(c.total)), h('small', {}, SR.plural(c.qtd, 'manifesto', 'manifestos') + (c.cancelados ? ' · ' + c.cancelados + ' cancelado(s) fora' : ''))]),
-        h('div', { class: 'indicador ' + (c.diferenca === 0 ? 'ok' : 'aviso') }, [h('span', {}, 'Diferença (NF − manifestos)'), h('strong', {}, difTexto(c))]),
-        c.depoisDaEmissao ? h('div', { class: 'indicador' }, [h('span', {}, 'Baixado até a emissão'), h('strong', {}, SR.moeda(c.totalNaEmissao)), h('small', {}, SR.moeda(c.valorDepoisDaEmissao) + ' baixado depois')]) : null
-      ]),
-      (avisosNota || []).concat(c.avisos || []).length ? SR.msg('aviso', 'Atenção', (avisosNota || []).concat(c.avisos || [])) : null,
-      h('section', { class: 'painel-secao' }, [h('h3', {}, 'Período da nota'), h('dl', { class: 'dados' }, [
-        h('div', {}, [h('dt', {}, 'Semana'), h('dd', {}, SR.faixa(n.inicio, n.fim))]),
-        h('div', {}, [h('dt', {}, 'Emissão'), h('dd', {}, n.emissao || '—')]),
-        h('div', { class: 'largo' }, [h('dt', {}, 'Manifestos por dia'), h('dd', {}, c.porDia.length ? c.porDia.map(function (p) { return dia(p.dia) + ': ' + p.qtd + ' (' + SR.moeda(p.valor) + ')'; }).join(' · ') : 'nenhum')])
-      ])]),
-      c.manifestos.length ? h('section', { class: 'painel-secao' }, [h('h3', {}, op && op.escolher ? 'Manifestos do período: marque os que entram nesta NF' : 'Manifestos da NF')].concat(c.manifestos.map(function (m) { return linhaManifesto(m, op); }))) : null
-    ];
+  function atualizarLinha(ref) {
+    var m = ref.m, op = ref.op;
+    ref.num.textContent = m.manifesto;
+    ref.valor.textContent = typeof m.valor === 'number' ? SR.moeda(m.valor) : '—';
+    ref.seloStatus.className = 'selo ' + (m.status === 'Baixado' ? 'ok' : m.status === 'Cancelado' ? 'neutro' : 'aviso');
+    ref.seloStatus.textContent = m.status || 'Sem status';
+    ref.seloPago.className = 'selo ' + (m.pago ? 'ok' : 'neutro');
+    ref.seloPago.textContent = m.pago ? 'Pago' + (m.notaPaga ? ' · NF ' + m.notaPaga : '') : 'Não pago';
+    // no detalhe da NF registrada não há caixa: o destaque e o selo dizem se o manifesto entra na nota
+    var fora = !op.escolher && m.incluido === false;
+    ref.seloExtra.className = fora ? 'selo neutro' : '';
+    ref.seloExtra.textContent = fora ? 'Fora da NF' : '';
+    ref.info.textContent = 'Cadastro ' + String(m.cadastro || '—').slice(0, 10) + (m.baixa ? ' · Baixa ' + String(m.baixa).slice(0, 10) : '') + (m.veiculo ? ' · ' + m.veiculo : '');
+    limpar(ref.depois);
+    if (m.depoisDaEmissao) ref.depois.appendChild(SR.selo('aviso', 'Baixado depois da NF'));
+    if (ref.acao) { ref.acao.textContent = m.pago ? 'Desfazer pago' : 'Marcar pago'; ref.acao.disabled = !!ref.ocupada; }
+    if (ref.cx) {
+      var marcado = !!(f && f.sel && f.sel[m.manifesto]);
+      ref.cx.checked = marcado;
+      ref.cx.setAttribute('aria-label', 'Entra nesta NF: manifesto ' + m.manifesto + ', ' + (typeof m.valor === 'number' ? SR.moeda(m.valor) : 'sem valor'));
+      ref.el.classList.toggle('marcado', marcado);
+    } else {
+      ref.el.classList.toggle('marcado', m.incluido !== false);
+    }
   }
 
-  // ── lista ────────────────────────────────────────────────────────────────
-  function carregar() {
-    var lista = limpar($('notasLista')); limpar($('notasAviso'));
-    st.promessa = null;
-    if (!SR.cfg) return; // ainda abrindo: o App chama de novo quando a configuração chegar
-    if (!SR.cfg.pronto) { lista.appendChild(SR.msg('erro', 'As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.')); return; }
-    lista.appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
-    st.promessa = SR.chamar('listarNotas', []).then(function (d) {
-      st.dados = d;
-      limpar(lista);
-      if (!d.pronto) {
-        lista.appendChild(SR.msg('aviso', 'A aba APP_NOTAS ainda não existe. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
-        return;
-      }
-      if (!d.notas.length) {
-        lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nenhuma nota registrada'), h('p', {}, 'Suba o PDF de uma nota acima para conferir com os manifestos e registrar.')]));
-        return;
-      }
-      d.notas.forEach(function (n) {
-        var c = n.conferencia;
-        var abrir = function () { SR.abrirPainel(n.terceiro, 'NF ' + n.numero + ' · semana de ' + SR.faixa(n.inicio, n.fim), blocoConferencia(n, c, [], { pagar: function (m, pago) { alterarPagamento(m, pago, n.chave, true); } })); };
-        lista.appendChild(h('div', { class: 'hist', style: 'cursor:pointer', tabindex: '0', role: 'button', onclick: abrir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } }, [
-          h('div', { class: 'hist-topo' }, [h('b', {}, n.terceiro + ' · NF ' + n.numero), h('span', {}, 'emitida em ' + String(n.emissao).slice(0, 16))]),
-          h('div', { class: 'hist-meta' }, 'Semana ' + SR.faixa(n.inicio, n.fim) + ' · NF ' + SR.moeda(n.valor) + ' · manifestos ' + SR.moeda(c.total) + (c.diferenca ? ' · diferença ' + difTexto(c) : '')),
-          h('div', { class: 'hist-num' }, [seloStatus(c), c.abertos ? SR.selo('aviso', c.abertos + ' em aberto') : null, c.diasSemCobertura.length && c.status !== 'INCONCLUSIVO' ? SR.selo('aviso', 'base incompleta') : null]),
-          h('div', { class: 'hist-meta' }, c.resumo)
-        ]));
-      });
+  /** Marca/desfaz pago na hora e confirma com o servidor em segundo plano; volta atrás se falhar. Sem tela de carregamento. */
+  function pagarMarcando(m, pago, ref, notaChave, aoFim, aoErro) {
+    var antes = { pago: m.pago, nota: m.notaPaga };
+    m.pago = pago; m.notaPaga = '';
+    ref.ocupada = true; atualizarLinha(ref);
+    SR.chamar('marcarPagamento', [[m.manifesto], pago, notaChave || '']).then(function () {
+      ref.ocupada = false; atualizarLinha(ref);
+      if (window.SRFrete) SRFrete.esquecer();
+      if (window.SRHome) SRHome.esquecerAlertas();
+      if (aoFim) aoFim();
     }).catch(function (e) {
-      limpar(lista).appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)), h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', carregar))]));
+      m.pago = antes.pago; m.notaPaga = antes.nota; ref.ocupada = false; atualizarLinha(ref);
+      if (aoErro) aoErro(SR.erroServidor(e));
     });
   }
 
-  /** Marca/desfaz pago. Na NF registrada, recarrega a lista e fecha o painel (ele mostraria o estado antigo). */
-  function alterarPagamento(m, pago, notaChave, doPainel) {
-    SR.chamar('marcarPagamento', [[m.manifesto], pago, notaChave || ''], pago ? 'Marcando como pago…' : 'Desfazendo…').then(function () {
-      SR.toast(pago ? 'Manifesto ' + m.manifesto + ' marcado como pago.' : 'Manifesto ' + m.manifesto + ': pagamento desfeito.');
-      if (window.SRFrete) SRFrete.esquecer();
-      if (window.SRHome) SRHome.esquecerAlertas();
-      if (doPainel) { SR.fecharPainel(); carregar(); }
-      if (f && !f.gravada) conferir();
-    }).catch(function (e) { SR.toast(SR.erroServidor(e)); if (f && !f.gravada) conferir(); });
+  // ── lista de notas registradas ───────────────────────────────────────────
+  function carregar() {
+    limpar($('notasAviso'));
+    if (!SR.cfg) return;   // ainda abrindo: o App chama de novo quando a configuração chegar
+    if (!SR.cfg.pronto) { limpar($('notasLista')).appendChild(SR.msg('erro', 'As abas do sistema ainda não existem. Rode a função "setup" no editor do Apps Script.')); return; }
+    var req = ++st.reqLista, tinha = !!st.dados;
+    if (tinha) desenharLista(); else limpar($('notasLista')).appendChild(esqueleto());   // já viu a lista: mostra na hora e atualiza por baixo
+    var busca = SR.chamar('listarNotas', []).then(function (d) {
+      if (req !== st.reqLista) return;
+      st.dados = d; desenharLista();
+    }).catch(function (e) {
+      if (req !== st.reqLista) return;
+      if (tinha) { limpar($('notasAviso')).appendChild(SR.msg('aviso', 'Não consegui atualizar a lista agora; mostrando a última leitura. ' + SR.erroServidor(e))); return; }
+      limpar($('notasLista')).appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Não foi possível carregar'), h('p', {}, SR.erroServidor(e)), h('div', { class: 'estado-acoes' }, SR.botao('Tentar novamente', 'primario', carregar))]));
+    });
+    st.promessa = tinha ? Promise.resolve() : busca;
+  }
+
+  function desenharLista() {
+    var d = st.dados, lista = limpar($('notasLista'));
+    if (!d) return;
+    if (!d.pronto) { lista.appendChild(SR.msg('aviso', 'A aba APP_NOTAS ainda não existe. No editor do Apps Script, rode a função "setup" e recarregue a página.')); return; }
+    if (!d.notas.length) {
+      lista.appendChild(h('div', { class: 'estado' }, [h('h2', {}, 'Nenhuma nota registrada'), h('p', {}, 'Suba o PDF de uma nota acima: o sistema lê os dados, confere com os manifestos e registra.')]));
+      return;
+    }
+    d.notas.forEach(function (n) {
+      var c = n.conferencia, pendencias = [];
+      if (c.abertos) pendencias.push(SR.selo('aviso', c.abertos + (c.abertos === 1 ? ' manifesto em aberto' : ' manifestos em aberto')));
+      if (c.semCobertura && c.status !== 'INCONCLUSIVO') pendencias.push(SR.selo('aviso', 'base incompleta'));
+      var abrir = function () { abrirDetalhe(n); };
+      var item = h('div', { class: 'hist' + (n.chave === st.recente ? ' nf-recente' : ''), style: 'cursor:pointer', tabindex: '0', role: 'button', 'aria-label': 'Abrir NF ' + n.numero + ' de ' + n.terceiro,
+        onclick: abrir, onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } } }, [
+        h('div', { class: 'hist-topo' }, [h('b', {}, n.terceiro + ' · NF ' + n.numero), h('span', {}, 'emitida em ' + emissaoTexto(n.emissao))]),
+        h('div', { class: 'hist-num' }, [seloStatus(c.status)].concat(pendencias)),
+        h('div', { class: 'hist-meta' }, 'NF ' + SR.moeda(n.valor) + ' · manifestos ' + SR.moeda(c.total) + (c.diferenca ? ' · diferença ' + difTexto(c.diferenca) : '') + ' · período ' + SR.faixa(n.inicio, n.fim)),
+        h('div', { class: 'hist-meta' }, c.resumo)
+      ]);
+      lista.appendChild(item);
+    });
+    st.recente = '';
+  }
+
+  /** Detalhe de uma NF registrada: abre o painel na hora e busca os manifestos só agora (a lista não os carrega). */
+  function abrirDetalhe(n) {
+    var corpo = h('div', {}, [esqueleto()]);
+    SR.abrirPainel(n.terceiro, 'NF ' + n.numero + ' · período ' + SR.faixa(n.inicio, n.fim), [corpo]);
+    SR.chamar('detalheNota', [n.chave]).then(function (d) { montarDetalhe(corpo, d); })
+      .catch(function (e) { limpar(corpo).appendChild(h('div', { class: 'estado' }, [h('p', {}, SR.erroServidor(e)), SR.botao('Tentar novamente', 'primario', function () { limpar(corpo).appendChild(esqueleto()); abrirDetalhe(n); })])); });
+  }
+
+  function montarDetalhe(corpo, d) {
+    var n = d.n, c = d.conferencia, aviso = h('div', { 'aria-live': 'polite' });
+    var dia = function (iso) { return SR.dataBr(iso).slice(0, 5); };
+    limpar(corpo);
+    [h('div', { class: 'painel-total' }, [h('span', {}, 'NF ' + n.numero + ' · ' + SR.moeda(n.valor)), h('strong', {}, seloStatus(c.status))]),
+      SR.msg(tomDe(c.status) === 'ok' ? 'ok' : tomDe(c.status) === 'erro' ? 'erro' : 'aviso', c.resumo),
+      h('div', { class: 'indicadores', style: 'grid-template-columns: repeat(2, minmax(0, 1fr))' }, [
+        h('div', { class: 'indicador' }, [h('span', {}, 'Valor da NF'), h('strong', {}, SR.moeda(n.valor))]),
+        h('div', { class: 'indicador' }, [h('span', {}, 'Soma dos manifestos'), h('strong', {}, SR.moeda(c.total)), h('small', {}, SR.plural(c.qtd, 'manifesto', 'manifestos'))]),
+        h('div', { class: 'indicador ' + (c.diferenca === 0 ? 'ok' : 'aviso') }, [h('span', {}, 'Diferença (NF − manifestos)'), h('strong', {}, difTexto(c.diferenca))]),
+        c.depoisDaEmissao ? h('div', { class: 'indicador' }, [h('span', {}, 'Baixado até a emissão'), h('strong', {}, SR.moeda(c.totalNaEmissao)), h('small', {}, SR.moeda(c.valorDepoisDaEmissao) + ' baixado depois')]) : null
+      ]),
+      (c.avisos || []).length ? SR.msg('aviso', 'Atenção', c.avisos) : null,
+      h('p', { class: 'item-meta' }, 'Emitida em ' + emissaoTexto(n.emissao) + (c.porDia.length ? ' · Por dia: ' + c.porDia.map(function (p) { return dia(p.dia) + ': ' + p.qtd + ' (' + SR.moeda(p.valor) + ')'; }).join(' · ') : '')),
+      aviso
+    ].forEach(function (el) { if (el) corpo.appendChild(el); });
+    var itens = c.manifestos.filter(function (m) { return m.status !== 'Cancelado'; });
+    if (!itens.length) { corpo.appendChild(h('div', { class: 'nf-vazio' }, 'Nenhum manifesto deste terceiro no período da nota.')); return; }
+    corpo.appendChild(h('h3', { style: 'margin: var(--e-4) 0 var(--e-2); font-size: var(--fs-sm)' }, 'Manifestos (em destaque, os que entram nesta NF)'));
+    var lista = h('div', { class: 'nf-lista' });
+    var op = {
+      pagar: function (m, pago, ref) {
+        limpar(aviso);
+        // pago dentro de uma NF cobre o manifesto nela; fora dela, só marca o pagamento
+        pagarMarcando(m, pago, ref, m.incluido ? n.chave : '', null, function (txt) { aviso.appendChild(SR.msg('erro', 'Não foi possível alterar o pagamento do manifesto ' + m.manifesto + ': ' + txt)); });
+      }
+    };
+    itens.forEach(function (m) { lista.appendChild(criarLinha(m, op).el); });
+    corpo.appendChild(lista);
   }
 
   // ── leitura do PDF (no navegador; o arquivo não sobe para o servidor) ────
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  var TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
   var LIMITE_PDF = 8 * 1024 * 1024;
+
+  function carregarScript(url, nome, msgErro) {
+    return new Promise(function (ok, falha) {
+      var el = document.createElement('script');
+      el.src = url; el.onload = function () { ok(window[nome]); };
+      el.onerror = function () { falha(new Error(msgErro)); };
+      document.head.appendChild(el);
+    });
+  }
 
   function carregarPdfJs() {
     if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions.workerSrc) return Promise.resolve(window.pdfjsLib);
-    var pronto = window.pdfjsLib ? Promise.resolve(window.pdfjsLib) : new Promise(function (ok, falha) {
-      var el = document.createElement('script');
-      el.src = PDFJS + 'pdf.min.js'; el.onload = function () { ok(window.pdfjsLib); };
-      el.onerror = function () { falha(new Error('Não consegui carregar o leitor de PDF. Verifique a conexão ou preencha os dados sem o PDF.')); };
-      document.head.appendChild(el);
-    });
+    var pronto = window.pdfjsLib ? Promise.resolve(window.pdfjsLib) : carregarScript(PDFJS + 'pdf.min.js', 'pdfjsLib', 'Não consegui carregar o leitor de PDF. Verifique a conexão ou preencha os dados sem o PDF.');
     return pronto.then(function (lib) {
       return fetch(PDFJS + 'pdf.worker.min.js').then(function (r) { return r.text(); }).then(function (t) {
         lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
@@ -130,25 +199,15 @@
     });
   }
 
-  var TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-  function carregarScript(url, nome) {
-    return new Promise(function (ok, falha) {
-      var el = document.createElement('script');
-      el.src = url; el.onload = function () { ok(window[nome]); };
-      el.onerror = function () { falha(new Error('Não consegui carregar o leitor de imagem. Verifique a conexão ou preencha sem o PDF.')); };
-      document.head.appendChild(el);
-    });
-  }
-
   /** Reconhece o texto de uma página desenhada (PDF escaneado). Baixa o leitor e o idioma na primeira vez (alguns MB). */
   function ocrDaPagina(pagina, aviso) {
-    var escala = 2.6, vp = pagina.getViewport({ scale: escala });
+    var vp = pagina.getViewport({ scale: 2.6 });
     var tela = document.createElement('canvas'); tela.width = Math.ceil(vp.width); tela.height = Math.ceil(vp.height);
     return pagina.render({ canvasContext: tela.getContext('2d'), viewport: vp }).promise
-      .then(function () { return window.Tesseract ? window.Tesseract : carregarScript(TESSERACT, 'Tesseract'); })
+      .then(function () { return window.Tesseract ? window.Tesseract : carregarScript(TESSERACT, 'Tesseract', 'Não consegui carregar o leitor de imagem. Verifique a conexão ou preencha sem o PDF.'); })
       .then(function (T) {
-        aviso('Lendo a imagem da nota (OCR)… 0%');
-        return T.createWorker('por', 1, { logger: function (m) { if (m && m.status === 'recognizing text') aviso('Lendo a imagem da nota (OCR)… ' + Math.round((m.progress || 0) * 100) + '%'); else aviso('Preparando o leitor de imagem…'); } })
+        aviso('Reconhecendo o texto da imagem… 0%');
+        return T.createWorker('por', 1, { logger: function (m) { aviso(m && m.status === 'recognizing text' ? 'Reconhecendo o texto da imagem… ' + Math.round((m.progress || 0) * 100) + '%' : 'Preparando o leitor de imagem (só na primeira vez)…'); } })
           .then(function (w) { return w.recognize(tela).then(function (r) { return w.terminate().then(function () { return r.data.text; }); }); });
       });
   }
@@ -178,232 +237,443 @@
     });
   }
 
-  // ── conferir uma nota ────────────────────────────────────────────────────
-  var f = null;   // formulário aberto
+  function msgErroPdf(e) {
+    var nome = e && e.name, msg = e && e.message ? e.message : '';
+    if (nome === 'PasswordException') return 'Esse PDF tem senha. Remova a senha ou preencha os dados sem o PDF.';
+    if (nome === 'InvalidPDFException' || nome === 'FormatError') return 'Esse arquivo não é um PDF válido ou está corrompido. Baixe a nota de novo.';
+    if (/leitor de (PDF|imagem)/.test(msg)) return msg;
+    return 'Não consegui ler esse PDF. Tente de novo ou preencha os dados sem ele.';
+  }
+
+  // ── envio do arquivo ─────────────────────────────────────────────────────
   var relogio = null;
 
-  function campo(rotulo, el, dica) { return h('label', {}, [rotulo, el, dica ? h('small', { style: 'color: var(--texto-3); font-weight: 400' }, dica) : null]); }
-  function erroNf(texto) { limpar($('nfErro')).appendChild(SR.msg('erro', texto)); }
-  function periodoNota() { var p = SR.periodoAtual(); return { inicio: p.de, fim: p.ate }; }
-  function textoPeriodo() { var p = periodoNota(); return SR.faixa(p.inicio, p.fim) + ' · ' + (SR.diasEntreIso(p.inicio, p.fim) + 1) + ' dias'; }
+  function erroNf(texto, comManual) {
+    var alvo = limpar($('nfErro'));
+    alvo.appendChild(h('div', { class: 'msg erro', role: 'alert' }, [texto, comManual ? h('div', { style: 'margin-top: 6px' }, SR.botao('Preencher sem o PDF', 'leve', function () { limpar($('nfErro')); abrirManual(); })) : null]));
+  }
 
-  function progresso(sim, nome) {
+  function progresso(sim, arquivo) {
     clearInterval(relogio);
     var alvo = limpar($('nfProgresso'));
     $('nfZona').classList.toggle('oculto', sim);
     alvo.classList.toggle('oculto', !sim);
     if (!sim) return;
     var inicio = Date.now(), seg = h('span', { class: 'num' }, '0 s');
-    alvo.appendChild(h('span', { class: 'giro-mini', 'aria-hidden': 'true' }));
-    alvo.appendChild(h('div', {}, [h('strong', { id: 'nfProgTxt' }, 'Lendo a nota…'), h('div', { class: 'item-meta' }, [nome + ' · ', seg])]));
+    alvo.appendChild(h('div', { class: 'nf-passos' }, [
+      h('span', { class: 'giro-mini', 'aria-hidden': 'true' }),
+      h('div', { class: 'grande' }, [h('strong', { id: 'nfProgTxt' }, 'Lendo o PDF…'), h('div', { class: 'item-meta' }, [arquivo.name + ' · ' + tamanho(arquivo.size) + ' · ', seg])]),
+      SR.botao('Cancelar', 'leve', function () { st.leitura++; progresso(false); $('nfArquivo').value = ''; })
+    ]));
     relogio = setInterval(function () { seg.textContent = Math.floor((Date.now() - inicio) / 1000) + ' s'; }, 1000);
   }
 
   function reiniciar() {
-    f = null; limpar($('nfForm')); limpar($('nfErro')); progresso(false);
+    f = null; st.leitura++;
+    limpar($('nfForm')); limpar($('nfErro')); progresso(false);
     $('nfZona').classList.remove('oculto'); $('btnNfManual').parentNode.classList.remove('oculto');
     $('nfArquivo').value = '';
   }
 
-  function escolher(file) {
+  function escolher(arquivo) {
     limpar($('nfErro'));
-    if (!file) return;
-    if (!/\.pdf$/i.test(file.name)) { erroNf('Envie o PDF da nota.'); return; }
-    if (file.size > LIMITE_PDF) { erroNf('PDF grande demais (máximo 8 MB).'); return; }
-    progresso(true, file.name);
+    if (!arquivo) return;
+    if (!/\.pdf$/i.test(arquivo.name)) { erroNf('Esse arquivo não é um PDF (' + arquivo.name + '). Envie o PDF da nota.', false); $('nfArquivo').value = ''; return; }
+    if (arquivo.size > LIMITE_PDF) { erroNf('PDF grande demais (' + tamanho(arquivo.size) + '; o máximo é 8 MB).', true); $('nfArquivo').value = ''; return; }
+    if (arquivo.size === 0) { erroNf('O arquivo está vazio.', false); $('nfArquivo').value = ''; return; }
+    f = null; limpar($('nfForm'));   // um arquivo novo substitui o que estava aberto
+    var token = ++st.leitura;
+    progresso(true, arquivo);
+    var aviso = function (t) { if (token !== st.leitura) return; var e = document.getElementById('nfProgTxt'); if (e) e.textContent = t; };
     var leitor = new FileReader();
-    leitor.onerror = function () { progresso(false); erroNf('Não consegui ler o arquivo. Tente de novo.'); };
+    leitor.onerror = function () { if (token !== st.leitura) return; progresso(false); erroNf('Não consegui abrir o arquivo. Tente de novo.', false); };
     leitor.onload = function () {
-      var p = st.promessa || Promise.resolve();
-      var aviso = function (t) { var e = document.getElementById('nfProgTxt'); if (e) e.textContent = t; };
       var origemOcr = false;
-      p.then(function () { return textoDoPdf(leitor.result, aviso); })
-        .then(function (lido) { origemOcr = lido.ocr; aviso('Conferindo os dados lidos…'); return SR.chamar('lerNotaPdf', [lido.texto]); })
-        .then(function (r) { r.ocr = origemOcr; progresso(false); mostrarForm(file.name, r); })
-        .catch(function (e) { progresso(false); $('nfArquivo').value = ''; erroNf('Não consegui ler esse PDF (' + (e && e.message ? e.message : 'erro') + '). Use "Prefiro preencher sem o PDF".'); });
+      (st.promessa || Promise.resolve())
+        .then(function () { if (token !== st.leitura) throw 'cancelado'; return textoDoPdf(leitor.result, aviso); })
+        .then(function (lido) { if (token !== st.leitura) throw 'cancelado'; origemOcr = lido.ocr; aviso('Conferindo os dados lidos…'); return SR.chamar('lerNotaPdf', [lido.texto]); })
+        .then(function (r) { if (token !== st.leitura) return; r.ocr = origemOcr; progresso(false); mostrarForm(arquivo, r); })
+        .catch(function (e) {
+          if (e === 'cancelado' || token !== st.leitura) return;
+          console.error('Leitura do PDF:', e);
+          progresso(false); $('nfArquivo').value = '';
+          erroNf(msgErroPdf(e), true);
+        });
     };
-    leitor.readAsArrayBuffer(file);
+    leitor.readAsArrayBuffer(arquivo);
   }
 
-  /** Formulário com o que foi lido (ou vazio): tudo editável, a conferência roda sozinha. */
-  function mostrarForm(nomeArquivo, r) {
+  function abrirManual() {
+    var p = st.promessa || Promise.resolve();
+    p.then(function () { if (!f) mostrarForm(null, null); });
+  }
+
+  // ── conferência da nota ──────────────────────────────────────────────────
+  function periodoNota() { var p = SR.periodoAtual(); return { inicio: p.de, fim: p.ate }; }
+  function textoPeriodo() { var p = periodoNota(); return SR.faixa(p.inicio, p.fim) + ' · ' + SR.plural(SR.diasEntreIso(p.inicio, p.fim) + 1, 'dia', 'dias'); }
+  function campo(rotulo, el, dica, tom) { return h('label', {}, [rotulo, el, h('small', { class: 'nf-dica' + (tom ? ' ' + tom : '') }, dica || '')]); }
+
+  function mostrarForm(arquivo, r) {
     var d = st.dados;
-    if (!d || !d.pronto) return;
-    var lido = (r && r.lido) || {};
+    if (!d || !d.pronto) { erroNf('A tela de notas ainda não carregou. Aguarde um instante e tente de novo.', false); return; }
+    var lido = (r && r.lido) || {}, doArquivo = !!arquivo, ocr = !!(r && r.ocr);
     $('nfZona').classList.add('oculto'); $('btnNfManual').parentNode.classList.add('oculto');
-    var sel = h('select', { id: 'nfTerceiro' }, [h('option', { value: '' }, 'Escolha…')].concat(d.terceiros.map(function (t) { return h('option', { value: t.apelido }, t.apelido + (t.placas ? ' · ' + t.placas : '')); })));
     var campos = {
-      terceiro: sel,
-      numero: h('input', { type: 'text', id: 'nfNumero', inputmode: 'numeric', placeholder: 'ex.: 13' }),
+      terceiro: h('select', { id: 'nfTerceiro' }, [h('option', { value: '' }, 'Escolha…')].concat(d.terceiros.map(function (t) { return h('option', { value: t.apelido }, t.apelido + (t.placas ? ' · ' + t.placas : '')); }))),
+      numero: h('input', { type: 'text', id: 'nfNumero', inputmode: 'numeric', placeholder: 'ex.: 13', autocomplete: 'off' }),
+      valor: h('input', { type: 'text', id: 'nfValor', inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }),
       dia: h('input', { type: 'date', id: 'nfDia' }),
-      hora: h('input', { type: 'text', id: 'nfHora', placeholder: 'hh:mm', inputmode: 'numeric', maxlength: '8' }),
-      valor: h('input', { type: 'text', id: 'nfValor', inputmode: 'decimal', placeholder: '0,00' }),
-      obs: h('input', { type: 'text', id: 'nfObs', placeholder: 'opcional' })
+      hora: h('input', { type: 'text', id: 'nfHora', placeholder: 'hh:mm', inputmode: 'numeric', maxlength: '8', autocomplete: 'off' }),
+      obs: h('input', { type: 'text', id: 'nfObs', placeholder: 'opcional', autocomplete: 'off' })
     };
     campos.terceiro.value = (r && r.terceiro) || st.preTerceiro || '';
     campos.numero.value = lido.numero || ''; campos.valor.value = lido.valor || ''; campos.dia.value = lido.emissao || ''; campos.hora.value = lido.hora || '';
     st.preTerceiro = '';
-    var saida = h('div', { id: 'nfSaida' });
-    var registrar = h('button', { type: 'button', class: 'btn primario', disabled: 'disabled' }, 'Registrar NF');
-    var descartar = h('button', { type: 'button', class: 'btn leve' }, 'Descartar');
-    var lerForm = function () {
-      var hora = campos.hora.value.trim(), p = periodoNota();
-      return {
-        terceiro: campos.terceiro.value, numero: campos.numero.value, emissao: campos.dia.value ? campos.dia.value + (hora ? ' ' + (/^\d{1,2}:\d{2}$/.test(hora) ? hora + ':00' : hora) : '') : '',
-        valor: campos.valor.value, inicio: p.inicio, fim: p.fim, arquivo: nomeArquivo || '', obs: campos.obs.value, cnpj: lido.cnpj || '', chaveAcesso: lido.chaveAcesso || '',
-        selecionados: f && f.selecionados ? f.selecionados : undefined, extras: f && f.extras.length ? f.extras : undefined
-      };
+
+    var origem = function (achou) { return !doArquivo ? ['', ''] : achou ? [ocr ? 'lido da imagem: confira' : 'lido do PDF', ocr ? 'confira' : 'lido'] : ['não encontrei no PDF: preencha', 'confira']; };
+    var rot = {
+      terceiro: campo('Terceiro', campos.terceiro, doArquivo ? (r && r.terceiro ? 'reconhecido pelo nome no PDF' : 'não reconheci pelo nome: escolha') : '', doArquivo ? (r && r.terceiro ? 'lido' : 'confira') : ''),
+      numero: campo('Número da NF', campos.numero, origem(!!lido.numero)[0], origem(!!lido.numero)[1]),
+      valor: campo('Valor da NF (R$)', campos.valor, origem(!!lido.valor)[0], origem(!!lido.valor)[1]),
+      dia: campo('Data de emissão', campos.dia, origem(!!lido.emissao)[0], origem(!!lido.emissao)[1]),
+      hora: campo('Hora de emissão', campos.hora, lido.hora ? origem(true)[0] : 'Com a hora, manifesto baixado depois da emissão fica de fora.', lido.hora ? origem(true)[1] : ''),
+      obs: campo('Observação', campos.obs, '')
     };
-    f = { saida: saida, registrar: registrar, lerForm: lerForm, versao: 0, gravada: false, selecionados: null, extras: [], filtro: '', semPagamentos: !d.pagamentos };
 
-    var timer = null;
-    function agendar(zera) { if (zera === true && f) f.selecionados = null; clearTimeout(timer); timer = setTimeout(conferir, 350); }
+    var u = {};   // elementos da tela, criados uma vez
+    f = { campos: campos, rot: rot, ui: u, arquivo: arquivo, lido: lido, sel: null, tocou: false, extras: [], linhas: {}, manif: [], ultimo: null, valorNf: null,
+      versao: 0, pendente: false, gravada: false, salvando: false, filtroTxt: '', filtroPag: 'todos', interagiu: doArquivo, semPagamentos: !d.pagamentos, chaveEnviada: '', periodoMudou: false };
 
-    // valores alternativos achados no PDF: um clique troca o valor lido
+    // arquivo e ações
+    var cabeca = h('div', { class: 'nf-arquivo' }, [
+      h('span', { class: 'nome' }, arquivo ? arquivo.name : 'Preenchimento manual'),
+      arquivo ? h('span', { class: 'tam' }, tamanho(arquivo.size)) : null,
+      arquivo ? SR.selo(ocr ? 'aviso' : 'ok', ocr ? 'Lido por reconhecimento de imagem' : 'Lido do PDF') : null,
+      h('span', { class: 'acoes' }, [arquivo ? SR.botao('Trocar arquivo', 'leve', function () { $('nfArquivo').click(); }) : null, SR.botao('Descartar', 'leve', reiniciar)])
+    ]);
+    var semTexto = doArquivo && r && !r.temTexto ? SR.msg('aviso', 'Não consegui ler texto nesse PDF. Preencha os dados abaixo.') : null;
+
+    // valores alternativos achados no arquivo: um clique troca o valor lido
     var alternativos = (lido.valores || []).filter(function (v) { return v !== lido.valor; });
-    var chips = alternativos.length ? h('div', { class: 'item-meta', style: 'display:flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px' },
-      [h('span', {}, 'Outros valores no PDF:')].concat(alternativos.map(function (v) {
-        return h('button', { type: 'button', class: 'btn leve', style: 'padding: 2px 10px; min-height: 0', onclick: function () { campos.valor.value = v; agendar(); } }, v);
-      }))) : null;
+    var chips = alternativos.length ? h('div', { class: 'nf-linha-ajuda' }, [h('span', {}, 'Outros valores no PDF:')].concat(alternativos.map(function (v) {
+      return h('button', { type: 'button', class: 'nf-chip', title: 'Usar este valor', onclick: function () { campos.valor.value = v; agendar(); } }, v);
+    }))) : null;
 
-    var dica = function (ok) { return ok ? (r && r.ocr ? 'lido da imagem: confira' : 'lido do PDF') : (nomeArquivo ? 'não encontrei no PDF: preencha' : ''); };
-    var cabeca = nomeArquivo ? h('div', { class: 'item-meta' }, 'Arquivo: ' + nomeArquivo) : null;
-    var avisoOcr = nomeArquivo && r && r.ocr && r.temTexto ? SR.msg('aviso', 'Este PDF é uma imagem escaneada: li os dados por reconhecimento de texto. Confira o número, o valor e a data antes de registrar.') : null;
-    var avisoLeitura = nomeArquivo && r && !r.temTexto ? SR.msg('aviso', 'Esse PDF não tem texto legível (parece uma imagem). Preencha os dados abaixo.') : null;
-    var avisoTerceiro = nomeArquivo && r && r.temTexto && !r.terceiro ? SR.msg('aviso', 'Não reconheci o terceiro pelo nome no PDF. Escolha na lista.') : null;
-
-    // manifestos fora do período, pelo número (vários separados por espaço, vírgula ou quebra de linha)
-    var campoExtras = h('input', { type: 'text', id: 'nfExtras', placeholder: 'ex.: 175162, 175201', inputmode: 'numeric' });
+    // manifestos pelo número, mesmo fora do período
+    var campoExtras = h('input', { type: 'text', id: 'nfExtras', placeholder: 'ex.: 175162, 175201', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Incluir manifestos pelo número' });
     var botaoExtras = h('button', { type: 'button', class: 'btn leve' }, 'Incluir');
-    var listaExtras = h('div', { class: 'item-meta', style: 'margin-top: 4px' });
-    var desenharExtras = function () {
-      limpar(listaExtras);
-      if (f.extras.length) {
-        listaExtras.appendChild(document.createTextNode('Incluídos pelo número: '));
-        f.extras.forEach(function (n) {
-          listaExtras.appendChild(h('button', { type: 'button', class: 'btn leve', style: 'padding: 0 8px; min-height: 0; margin-right: 4px', title: 'Tirar da lista', onclick: function () { f.extras = f.extras.filter(function (x) { return x !== n; }); if (f.selecionados) f.selecionados = f.selecionados.filter(function (x) { return x !== n; }); desenharExtras(); agendar(); } }, n + ' ×'));
-        });
-      }
-    };
+    var chipsExtras = h('div', { class: 'nf-linha-ajuda', 'aria-live': 'polite' });
+    var msgExtras = h('small', { class: 'nf-dica' }, 'Ao incluir pelo número, só os números digitados ficam marcados; marque os outros se também entrarem na NF.');
+    u.chipsExtras = chipsExtras;
     botaoExtras.addEventListener('click', function () {
       var nums = (campoExtras.value.match(/\d{4,}/g) || []).map(Number);
-      if (!nums.length) { SR.toast('Digite o número do manifesto (ex.: 175162).'); return; }
-      // quem digita os números está dizendo quais manifestos formam a NF: sem escolha anterior, só eles ficam marcados
-      if (!f.selecionados) f.selecionados = [];
-      nums.forEach(function (n) {
-        if (f.extras.indexOf(n) < 0) f.extras.push(n);
-        if (f.selecionados.indexOf(n) < 0) f.selecionados.push(n);
-      });
+      if (!nums.length) { msgExtras.textContent = 'Digite o número do manifesto (ex.: 175162).'; msgExtras.className = 'nf-dica confira'; campoExtras.focus(); return; }
+      msgExtras.className = 'nf-dica'; msgExtras.textContent = 'Ao incluir pelo número, só os números digitados ficam marcados; marque os outros se também entrarem na NF.';
+      nums.forEach(function (n) { if (f.extras.indexOf(n) < 0) f.extras.push(n); });
+      if (!f.tocou) { f.sel = {}; f.extras.forEach(function (n) { f.sel[n] = true; }); }   // seleção ainda no padrão: os números digitados passam a ser a nota
+      else { f.sel = f.sel || {}; nums.forEach(function (n) { f.sel[n] = true; }); }
       campoExtras.value = ''; desenharExtras(); agendar();
     });
     campoExtras.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); botaoExtras.click(); } });
-    var blocoExtras = h('div', { style: 'margin-top: var(--e-3)' }, [
-      h('label', {}, ['Incluir manifestos por número (mesmo fora do período)', h('div', { style: 'display:flex; gap: var(--e-2)' }, [campoExtras, botaoExtras]), h('small', { style: 'color: var(--texto-3); font-weight: 400' }, 'Ao incluir por número, só os números digitados ficam marcados na lista; marque os outros se também entrarem na NF.')]), listaExtras
+
+    // resultado: barra fixa + avisos + lista com seleção
+    u.vNf = h('strong', {}, '—'); u.vSoma = h('strong', {}, '—'); u.nSoma = h('span', {}, 'Marcados'); u.vDif = h('strong', {}, '—');
+    u.boxDif = h('div', {}, [h('span', {}, 'Diferença'), u.vDif]);
+    u.boxDif.title = 'Valor da NF menos a soma dos manifestos marcados';
+    u.status = h('div', { 'aria-live': 'polite' });
+    u.registrar = h('button', { type: 'button', class: 'btn primario', disabled: 'disabled' }, 'Registrar NF');
+    u.barra = h('div', { class: 'nf-barra' }, [
+      h('div', { class: 'nf-barra-num' }, [h('div', {}, [h('span', {}, 'Valor da NF'), u.vNf]), h('div', {}, [u.nSoma, u.vSoma]), u.boxDif]),
+      h('div', { class: 'nf-barra-acao' }, [u.status, u.registrar])
     ]);
+    u.detalhes = h('div', { 'aria-live': 'polite' });
+    u.avisoAcao = h('div', { role: 'alert' });
+    u.todos = h('input', { type: 'checkbox', 'aria-label': 'Marcar ou desmarcar todos os manifestos à vista' });
+    u.busca = h('input', { type: 'search', placeholder: 'Filtrar por número ou data (ex.: 1751, 16/11)', 'aria-label': 'Filtrar manifestos' });
+    u.seg = {};
+    var segmentos = [['todos', 'Todos'], ['nao', 'Não pagos'], ['pagos', 'Pagos']];
+    u.segmentado = h('div', { class: 'segmentado', role: 'tablist', 'aria-label': 'Mostrar manifestos' }, segmentos.map(function (s) {
+      u.seg[s[0]] = h('span', { class: 'num' }, '0');
+      var b = h('button', { type: 'button', role: 'tab', 'aria-selected': String(s[0] === 'todos') }, [s[1], u.seg[s[0]]]);
+      b.addEventListener('click', function () { f.filtroPag = s[0]; aplicarFiltro(); });
+      u.seg[s[0] + 'Btn'] = b;
+      return b;
+    }));
+    u.contagem = h('span', { class: 'nf-mudo' });
+    u.nota = h('div', { class: 'nf-mudo', 'aria-live': 'polite' });
+    u.topoLista = h('div', { class: 'nf-lista-topo' }, [h('label', { class: 'todos' }, [u.todos, 'Todos']), u.busca, u.segmentado, u.contagem]);
+    u.lista = h('div', { class: 'nf-lista' });
+    u.listaVazia = h('div', { class: 'nf-vazio', hidden: 'hidden' });
+    u.resultado = h('div', { hidden: 'hidden' }, [
+      u.barra, u.avisoAcao, u.detalhes, u.nota,
+      u.topoLista, u.lista, u.listaVazia
+    ]);
+    u.dica = h('div', { class: 'nf-vazio', style: 'margin-top: var(--e-4)' }, 'Informe o terceiro, o número, o valor e a data de emissão para conferir com os manifestos.');
+    u.periodo = h('span', { id: 'nfPeriodoTxt' }, textoPeriodo());
 
     var corpo = limpar($('nfForm'));
-    [cabeca, avisoOcr, avisoLeitura, avisoTerceiro,
-      h('div', { class: 'grade', style: 'grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: var(--e-3)' }, [
-        campo('Terceiro', campos.terceiro, r && r.terceiro ? 'reconhecido pelo nome no PDF' : ''),
-        campo('Número da NF', campos.numero, dica(!!lido.numero)),
-        campo('Valor da NF (R$)', campos.valor, dica(!!lido.valor)),
-        campo('Data de emissão', campos.dia, dica(!!lido.emissao)),
-        campo('Hora de emissão', campos.hora, lido.hora ? (r && r.ocr ? 'lido da imagem: confira' : 'lido do PDF') : 'Com a hora, manifesto baixado depois da emissão fica de fora.'),
-        campo('Observação', campos.obs)
-      ]),
+    [cabeca, semTexto,
+      h('div', { class: 'grade', style: 'margin-top: var(--e-3)' }, [rot.terceiro, rot.numero, rot.valor, rot.dia, rot.hora, rot.obs]),
       chips,
-      blocoExtras,
-      h('div', { style: 'margin-top: var(--e-3)' }, [h('strong', {}, 'Período da nota: '), h('span', { id: 'nfPeriodoTxt' }, textoPeriodo()), h('div', { class: 'item-meta' }, 'Vem do calendário de análise (barra de cima). Mude lá para conferir outro período.')]),
-      h('div', { style: 'display:flex; gap: var(--e-3); justify-content: flex-end; margin: var(--e-4) 0' }, [descartar, registrar]),
-      saida
+      h('div', { style: 'margin-top: var(--e-3)' }, [
+        h('label', {}, ['Incluir manifestos pelo número (mesmo fora do período)', h('div', { class: 'nf-extras' }, [campoExtras, botaoExtras]), msgExtras]), chipsExtras]),
+      h('p', { class: 'item-meta', style: 'margin: var(--e-3) 0 0' }, [h('strong', {}, 'Período: '), u.periodo, ' · vem do calendário de análise (barra de cima)']),
+      u.dica, u.resultado
     ].forEach(function (el) { if (el) corpo.appendChild(el); });
 
-    [campos.terceiro, campos.numero, campos.valor, campos.dia, campos.hora].forEach(function (el) { var zera = el === campos.terceiro; el.addEventListener('input', function () { agendar(zera); }); el.addEventListener('change', function () { agendar(zera); }); });
-    descartar.addEventListener('click', reiniciar);
-    registrar.addEventListener('click', function () {
-      registrar.disabled = true;
-      SR.chamar('salvarNota', [lerForm()], 'Registrando…').then(function (res) {
-        f.gravada = true;
-        mostrar(res, true); SR.toast('NF registrada.'); if (window.SRFrete) SRFrete.esquecer(); if (window.SRHome) SRHome.esquecerAlertas(); carregar();
-        var barra = registrar.parentNode; limpar(barra); barra.appendChild(SR.botao('Conferir outra nota', 'primario', reiniciar));
-      }).catch(function (e) { registrar.disabled = false; limpar(saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
+    // eventos
+    [campos.terceiro, campos.numero, campos.valor, campos.dia, campos.hora].forEach(function (el) {
+      var zera = el === campos.terceiro;
+      var ao = function () { f.interagiu = true; if (zera) { f.sel = null; f.tocou = false; f.extras = []; desenharExtras(); } agendar(); };
+      el.addEventListener('input', ao); el.addEventListener('change', ao);
     });
+    u.busca.addEventListener('input', function () { f.filtroTxt = u.busca.value; aplicarFiltro(); });
+    u.todos.addEventListener('change', function () {
+      var marcar = u.todos.checked;
+      f.tocou = true; f.sel = f.sel || {};
+      visiveis().forEach(function (ref) { f.sel[ref.m.manifesto] = marcar; atualizarLinha(ref); });
+      atualizarResumoLocal(); agendar();
+    });
+    u.registrar.addEventListener('click', registrar);
+
+    atualizarFaltas();
     conferir();
-    if (!campos.terceiro.value) campos.terceiro.focus(); else if (!campos.numero.value) campos.numero.focus();
+    if (!campos.terceiro.value) campos.terceiro.focus(); else if (!campos.numero.value) campos.numero.focus(); else if (!campos.valor.value) campos.valor.focus();
   }
 
-  function mostrar(r, gravada) {
-    var saida = limpar(f.saida);
-    if (r.erros && r.erros.length) saida.appendChild(SR.msg('erro', 'Corrija antes de registrar', r.erros));
-    var op = gravada ? null : {
-      escolher: function (m, marcado) {
-        var marcados = r.conferencia.manifestos.filter(function (x) { return x.manifesto === m.manifesto ? marcado : x.incluido; }).map(function (x) { return x.manifesto; });
-        f.selecionados = marcados.length ? marcados : [0];   // lista vazia = "nenhum", não "padrão"
-        conferir();
-      },
-      pagar: function (m, pago) { alterarPagamento(m, pago, ''); }
-    };
-    if (r.conferencia) blocoConferencia(r.n, r.conferencia, r.avisos, op).forEach(function (el) { if (el) saida.appendChild(el); });
-    if (r.conferencia && op && r.conferencia.manifestos.length > 6) barraFiltro(saida, r, op);
-    else if (r.avisos && r.avisos.length) saida.appendChild(SR.msg('aviso', 'Atenção', r.avisos));
-    if (gravada) saida.insertBefore(SR.msg('ok', 'NF registrada.'), saida.firstChild);
+  function desenharExtras() {
+    var alvo = limpar(f.ui.chipsExtras);
+    if (!f.extras.length) return;
+    alvo.appendChild(h('span', {}, 'Incluídos pelo número:'));
+    f.extras.forEach(function (n) {
+      alvo.appendChild(h('button', { type: 'button', class: 'nf-chip', title: 'Tirar da lista', 'aria-label': 'Tirar o manifesto ' + n + ' da lista', onclick: function () {
+        f.extras = f.extras.filter(function (x) { return x !== n; }); if (f.sel) delete f.sel[n];
+        desenharExtras(); agendar();
+      } }, n + ' ×'));
+    });
   }
 
-  /** Busca por número ou data na lista de manifestos e marcação em bloco dos que estão à vista. */
-  function barraFiltro(saida, r, op) {
-    var secao = saida.querySelector('.painel-secao:last-of-type');
-    if (!secao) return;
-    var linhas = [].slice.call(secao.querySelectorAll('.man'));
-    var caixa = h('input', { type: 'search', placeholder: 'Filtrar a lista por número ou data (ex.: 1751 ou 16/11)', value: f.filtro || '' });
-    var visiveis = function () { return linhas.filter(function (l) { return !l.hidden; }); };
-    var aplicar = function () {
-      var q = caixa.value.trim().toLowerCase(); f.filtro = caixa.value;
-      linhas.forEach(function (l) { l.hidden = !!q && l.innerText.toLowerCase().indexOf(q) < 0; });
-      contagem.textContent = visiveis().length + ' de ' + linhas.length + ' à vista';
+  function lerForm() {
+    var c = f.campos, hora = c.hora.value.trim(), p = periodoNota();
+    return {
+      terceiro: c.terceiro.value, numero: c.numero.value, emissao: c.dia.value ? c.dia.value + (hora ? ' ' + (/^\d{1,2}:\d{2}$/.test(hora) ? hora + ':00' : hora) : '') : '',
+      valor: c.valor.value, inicio: p.inicio, fim: p.fim, arquivo: f.arquivo ? f.arquivo.name : '', obs: c.obs.value, cnpj: f.lido.cnpj || '', chaveAcesso: /^\d{50}$/.test(f.lido.chaveAcesso || '') ? f.lido.chaveAcesso : '',
+      selecionados: f.sel ? Object.keys(f.sel).filter(function (k) { return f.sel[k]; }).map(Number) : undefined,
+      extras: f.extras.length ? f.extras.slice() : undefined
     };
-    var numeroDe = function (l) { return Number((/Manifesto (\d+)/.exec(l.innerText) || [])[1]); };
-    var marcarVisiveis = function (marcado) {
-      var vis = visiveis().map(numeroDe), atuais = r.conferencia.manifestos.filter(function (x) { return x.status !== 'Cancelado'; });
-      var sel = atuais.filter(function (x) { return vis.indexOf(x.manifesto) >= 0 ? marcado : x.incluido; }).map(function (x) { return x.manifesto; });
-      f.selecionados = sel.length ? sel : [0];
-      conferir();
-    };
-    var contagem = h('span', { class: 'item-meta' });
-    var barra = h('div', { style: 'display:flex; gap: var(--e-2); flex-wrap: wrap; align-items: center; margin: var(--e-2) 0' }, [
-      caixa, SR.botao('Marcar à vista', 'leve', function () { marcarVisiveis(true); }), SR.botao('Desmarcar à vista', 'leve', function () { marcarVisiveis(false); }), contagem]);
-    caixa.addEventListener('input', aplicar);
-    secao.insertBefore(barra, secao.children[1] || null);
-    aplicar();
   }
 
-  /** Confere com o que está no formulário agora. Só chama o servidor quando há o mínimo: terceiro, número, valor e emissão. */
+  /** Campos obrigatórios que faltam (e o destaque neles, depois que a pessoa começou a preencher ou o arquivo foi lido). */
+  function atualizarFaltas() {
+    var d = lerForm(), falta = [];
+    [['terceiro', 'o terceiro', d.terceiro], ['numero', 'o número', d.numero], ['valor', 'o valor', d.valor], ['dia', 'a data de emissão', d.emissao]].forEach(function (x) {
+      if (!x[2]) falta.push(x[1]);
+      f.rot[x[0]].classList.toggle('nf-falta', !x[2] && f.interagiu);
+    });
+    return falta;
+  }
+
+  var timer = null;
+  /** Junta várias mudanças seguidas (digitação, cliques na lista) numa só conferência. */
+  function agendar() {
+    if (!f) return;
+    f.pendente = true; desenharBarra();
+    clearTimeout(timer); timer = setTimeout(conferir, 320);
+  }
+
   function conferir() {
-    if (!f || f.gravada) return;
-    var atual = f, dados = f.lerForm(), falta = [];
-    if (!dados.terceiro) falta.push('o terceiro');
-    if (!dados.numero) falta.push('o número');
-    if (atual.semPagamentos) { limpar(atual.saida).appendChild(SR.msg('erro', 'A aba de pagamentos (APP_PAGAMENTOS) ainda não existe. No editor do Apps Script, rode a função "setup" e recarregue a página.')); atual.registrar.disabled = true; return; }
-    if (!dados.valor) falta.push('o valor');
-    if (!dados.emissao) falta.push('a data de emissão');
-    var t = document.getElementById('nfPeriodoTxt'); if (t) t.textContent = textoPeriodo();
-    atual.registrar.disabled = true;
-    if (falta.length) { limpar(atual.saida).appendChild(SR.msg('aviso', 'Para conferir, falta informar ' + falta.join(', ') + '.')); return; }
+    if (!f || f.gravada || f.salvando) return;
+    var atual = f, dados = lerForm(), falta = atualizarFaltas(), u = f.ui;
+    u.periodo.textContent = textoPeriodo();
+    if (atual.semPagamentos) {
+      u.dica.hidden = true; u.resultado.hidden = false; u.barra.hidden = true;
+      limpar(u.detalhes).appendChild(SR.msg('erro', 'A aba de pagamentos (APP_PAGAMENTOS) ainda não existe. No editor do Apps Script, rode a função "setup" e recarregue a página.'));
+      return;
+    }
+    if (falta.length) {
+      atual.pendente = false; atual.ultimo = null; atual.chaveEnviada = '';
+      u.resultado.hidden = true; u.dica.hidden = false;
+      u.dica.textContent = 'Para conferir, falta informar ' + falta.join(', ') + '.';
+      u.registrar.disabled = true;
+      return;
+    }
+    var chave = JSON.stringify(dados);
+    if (chave === atual.chaveEnviada && atual.ultimo) { atual.pendente = false; desenharBarra(); return; }   // nada mudou: sem nova ida ao servidor
+    atual.chaveEnviada = chave;
     var versao = ++atual.versao;
-    limpar(atual.saida).appendChild(h('div', { class: 'esqueleto' }, [h('div', { class: 'barra-esq', style: 'width:46%' }), h('div', { class: 'barra-esq', style: 'width:28%' })]));
+    u.dica.hidden = true; u.resultado.hidden = false; u.barra.hidden = false;
+    atual.pendente = true;
+    if (!atual.ultimo) limpar(u.detalhes).appendChild(esqueleto());
+    desenharBarra();
     SR.chamar('previaNota', [dados]).then(function (r) {
       if (f !== atual || versao !== atual.versao) return;   // já saiu uma conferência mais nova
-      mostrar(r, false);
-      atual.registrar.disabled = !!(r.erros && r.erros.length);
-    }).catch(function (e) { if (f === atual && versao === atual.versao) limpar(atual.saida).appendChild(SR.msg('erro', SR.erroServidor(e))); });
+      atual.pendente = false; atual.ultimo = r; aplicarResultado(r);
+    }).catch(function (e) {
+      if (f !== atual || versao !== atual.versao) return;
+      atual.pendente = false; atual.chaveEnviada = '';
+      limpar(u.detalhes).appendChild(h('div', { class: 'msg erro', role: 'alert' }, [SR.erroServidor(e), h('div', { style: 'margin-top: 6px' }, SR.botao('Conferir de novo', 'leve', conferir))]));
+      desenharBarra();
+    });
+  }
+
+  function aplicarResultado(r) {
+    var c = r.conferencia;
+    if (r.n && typeof r.n.valor === 'number') f.valorNf = r.n.valor;
+    f.manif = c ? c.manifestos.filter(function (m) { return m.status !== 'Cancelado'; }) : [];
+    f.cancelados = c ? c.cancelados : 0;
+    if (!f.sel) { f.sel = {}; f.manif.forEach(function (m) { if (m.incluido) f.sel[m.manifesto] = true; }); }   // primeira leitura: vale o padrão do servidor
+    desenharDetalhes(r);
+    sincronizarLista();
+    desenharBarra();
+  }
+
+  function somaLocal() {
+    var s = 0, n = 0;
+    f.manif.forEach(function (m) { if (f.sel && f.sel[m.manifesto]) { n++; s += typeof m.valor === 'number' ? m.valor : 0; } });
+    return { soma: arred2(s), n: n };
+  }
+
+  /** Barra de resultado: números calculados na hora a partir da seleção; o veredito chega do servidor logo depois. */
+  function desenharBarra() {
+    var u = f.ui, r = f.ultimo, c = r && r.conferencia;
+    if (!r || !c) { u.vNf.textContent = '—'; u.vSoma.textContent = '—'; u.vDif.textContent = '—'; }
+    else {
+      var l = somaLocal(), dif = arred2((f.valorNf || 0) - l.soma);
+      u.vNf.textContent = SR.moeda(f.valorNf || 0);
+      u.nSoma.textContent = 'Marcados · ' + l.n;
+      u.vSoma.textContent = SR.moeda(l.soma);
+      u.vDif.textContent = difTexto(dif);
+      u.boxDif.className = dif === 0 ? 'dif-ok' : 'dif-aviso';
+    }
+    var tom = f.pendente || !c ? '' : tomDe(c.status);
+    u.barra.className = 'nf-barra' + (tom ? ' ' + tom : '');
+    limpar(u.status);
+    if (f.pendente) u.status.appendChild(h('span', { class: 'nf-sync' }, [h('span', { class: 'giro-mini', 'aria-hidden': 'true' }), 'Conferindo…']));
+    else if (c) u.status.appendChild(seloStatus(c.status));
+    u.detalhes.style.opacity = f.pendente && f.ultimo ? '.55' : '';
+    var erros = r && r.erros && r.erros.length;
+    u.registrar.disabled = !!(f.pendente || !c || erros || f.salvando);
+    u.registrar.textContent = f.salvando ? 'Registrando…' : 'Registrar NF';
+  }
+
+  function desenharDetalhes(r) {
+    var u = f.ui, c = r.conferencia, alvo = limpar(u.detalhes);
+    if (r.erros && r.erros.length) alvo.appendChild(SR.msg('erro', 'Corrija antes de registrar', r.erros));
+    if (c) {
+      alvo.appendChild(SR.msg(tomDe(c.status) === 'ok' ? 'ok' : tomDe(c.status) === 'erro' ? 'erro' : 'aviso', c.resumo));
+      var avisos = (r.avisos || []).concat(c.avisos || []);
+      if (avisos.length) alvo.appendChild(SR.msg('aviso', 'Atenção', avisos));
+    } else if (r.avisos && r.avisos.length) alvo.appendChild(SR.msg('aviso', 'Atenção', r.avisos));
+    u.nota.textContent = f.periodoMudou ? 'O período mudou: a seleção foi refeita com o padrão (manifestos não pagos).' : (f.cancelados ? SR.plural(f.cancelados, 'manifesto cancelado fora da conta', 'manifestos cancelados fora da conta') : '');
+    f.periodoMudou = false;
+  }
+
+  // ── lista de manifestos da conferência ────────────────────────────────────
+  var opConferencia = {
+    escolher: function (m, marcado) {
+      f.tocou = true; f.sel = f.sel || {}; f.sel[m.manifesto] = marcado;
+      atualizarResumoLocal(); agendar();
+    },
+    pagar: function (m, pago, ref) {
+      limpar(f.ui.avisoAcao);
+      pagarMarcando(m, pago, ref, '', function () { f.chaveEnviada = ''; agendar(); }, function (txt) {
+        f.ui.avisoAcao.appendChild(SR.msg('erro', 'Não foi possível alterar o pagamento do manifesto ' + m.manifesto + ': ' + txt));
+      });
+    }
+  };
+
+  function visiveis() { return Object.keys(f.linhas).map(function (k) { return f.linhas[k]; }).filter(function (ref) { return !ref.el.hidden; }); }
+
+  /** Atualiza só o que muda com a seleção (linhas, topo da lista e barra), sem ir ao servidor. */
+  function atualizarResumoLocal() {
+    Object.keys(f.linhas).forEach(function (k) { atualizarLinha(f.linhas[k]); });
+    atualizarTopoLista(); desenharBarra();
+  }
+
+  function atualizarTopoLista() {
+    var u = f.ui, todos = Object.keys(f.linhas).map(function (k) { return f.linhas[k]; }), vis = visiveis();
+    var marcados = vis.filter(function (ref) { return f.sel && f.sel[ref.m.manifesto]; }).length;
+    u.todos.checked = !!vis.length && marcados === vis.length;
+    u.todos.indeterminate = marcados > 0 && marcados < vis.length;
+    u.todos.disabled = !vis.length;
+    var nao = todos.filter(function (r) { return !r.m.pago; }).length;
+    u.seg.todos.textContent = todos.length; u.seg.nao.textContent = nao; u.seg.pagos.textContent = todos.length - nao;
+    Object.keys({ todos: 1, nao: 1, pagos: 1 }).forEach(function (k) { u.seg[k + 'Btn'].setAttribute('aria-selected', String(f.filtroPag === k)); });
+    var totalMarcados = todos.filter(function (ref) { return f.sel && f.sel[ref.m.manifesto]; }).length;
+    u.contagem.textContent = totalMarcados + ' de ' + todos.length + ' marcados' + (vis.length !== todos.length ? ' · ' + vis.length + ' à vista' : '');
+  }
+
+  function aplicarFiltro() {
+    var q = f.filtroTxt.trim().toLowerCase();
+    Object.keys(f.linhas).forEach(function (k) {
+      var ref = f.linhas[k], m = ref.m;
+      var casa = !q || (String(m.manifesto) + ' ' + String(m.cadastro || '') + ' ' + String(m.baixa || '')).toLowerCase().indexOf(q) >= 0;
+      var pag = f.filtroPag === 'todos' || (f.filtroPag === 'pagos' ? !!m.pago : !m.pago);
+      ref.el.hidden = !(casa && pag);
+    });
+    atualizarTopoLista();
+    var u = f.ui, total = Object.keys(f.linhas).length, vis = visiveis().length;
+    u.topoLista.hidden = !total;
+    if (!total) return;   // sem manifestos: a mensagem de lista vazia já foi posta por sincronizarLista
+    u.listaVazia.hidden = !!vis;
+    if (!vis) {
+      limpar(u.listaVazia);
+      u.listaVazia.appendChild(document.createTextNode('Nenhum manifesto corresponde ao filtro.'));
+      u.listaVazia.appendChild(h('div', {}, SR.botao('Limpar filtro', 'leve', function () { f.filtroTxt = ''; f.filtroPag = 'todos'; u.busca.value = ''; aplicarFiltro(); })));
+    }
+  }
+
+  /** Atualiza as linhas existentes, cria as novas e tira as que sumiram; a ordem só é mexida se mudou (não derruba o foco). */
+  function sincronizarLista() {
+    var u = f.ui, vistos = {}, p = periodoNota();
+    f.manif.forEach(function (m) {
+      var ref = f.linhas[m.manifesto];
+      if (!ref) { ref = criarLinha(m, opConferencia); f.linhas[m.manifesto] = ref; }
+      else { ref.m = m; atualizarLinha(ref); }
+      vistos[m.manifesto] = true;
+    });
+    Object.keys(f.linhas).forEach(function (k) { if (!vistos[k]) { f.linhas[k].el.remove(); delete f.linhas[k]; } });
+    var desejada = f.manif.map(function (m) { return f.linhas[m.manifesto].el; });
+    var atuais = [].slice.call(u.lista.children);
+    if (atuais.length !== desejada.length || atuais.some(function (el, i) { return el !== desejada[i]; })) desejada.forEach(function (el) { u.lista.appendChild(el); });
+    if (!f.manif.length) {
+      u.listaVazia.hidden = false; limpar(u.listaVazia);
+      u.listaVazia.appendChild(document.createTextNode('Nenhum manifesto deste terceiro entre ' + SR.faixa(p.inicio, p.fim) + '. Mude o período no calendário (barra de cima) ou inclua manifestos pelo número.'));
+    } else u.listaVazia.hidden = true;
+    aplicarFiltro();
+  }
+
+  // ── registrar ────────────────────────────────────────────────────────────
+  function registrar() {
+    if (!f || f.salvando || f.pendente) return;
+    var atual = f;
+    atual.salvando = true; desenharBarra();
+    atual.ui.resultado.classList.add('nf-ocupado');
+    SR.chamar('salvarNota', [lerForm()]).then(function (res) {
+      if (f !== atual) return;
+      var n = res.n, qtd = res.conferencia ? res.conferencia.qtd : 0;
+      if (window.SRFrete) SRFrete.esquecer();
+      if (window.SRHome) SRHome.esquecerAlertas();
+      st.recente = n.chave;
+      reiniciar();   // tela limpa e pronta para a próxima nota; a nova NF aparece destacada na lista
+      $('nfErro').appendChild(h('div', { class: 'msg ok', role: 'status' }, 'NF ' + n.numero + ' de ' + n.terceiro + ' registrada: ' + SR.plural(qtd, 'manifesto marcado como pago', 'manifestos marcados como pagos') + '.'));
+      carregar();
+      $('nfZona').focus({ preventScroll: true });
+    }).catch(function (e) {
+      if (f !== atual) return;
+      atual.salvando = false; atual.ui.resultado.classList.remove('nf-ocupado');
+      limpar(atual.ui.avisoAcao).appendChild(SR.msg('erro', 'Não foi possível registrar: ' + SR.erroServidor(e)));
+      atual.chaveEnviada = ''; desenharBarra();
+    });
   }
 
   /** Vindo da página do terceiro: abre a tela com o terceiro escolhido e o período dele no calendário. */
-  function registrar(terceiro, inicio, fim) {
+  function registrarDe(terceiro, inicio, fim) {
     st.preTerceiro = terceiro || '';
     if (inicio && fim) SR.definirPeriodo({ modo: 'periodo', de: inicio, ate: fim });
     SR.irPara('notas');
     var p = st.promessa || Promise.resolve();
-    p.then(function () { reiniciar(); mostrarForm('', null); });
+    p.then(function () { reiniciar(); mostrarForm(null, null); });
   }
 
   // ── eventos ──────────────────────────────────────────────────────────────
@@ -415,10 +685,27 @@
   zona.addEventListener('drop', function (ev) { escolher(ev.dataTransfer.files[0]); });
   $('nfArquivo').addEventListener('click', function (ev) { ev.stopPropagation(); });
   $('nfArquivo').addEventListener('change', function (ev) { escolher(ev.target.files[0]); });
-  $('btnNfManual').addEventListener('click', function () { var p = st.promessa || Promise.resolve(); p.then(function () { mostrarForm('', null); }); });
-  SR.aoMudarPeriodo(function () { if (f && !f.gravada) { f.selecionados = null; conferir(); } });
+  // soltar o PDF em qualquer ponto da tela de notas vale, mesmo com uma nota aberta (a caixa de envio fica escondida nesse caso)
+  var paginaNotas = $('viewNotas');
+  paginaNotas.addEventListener('dragover', function (ev) { if (ev.dataTransfer && [].indexOf.call(ev.dataTransfer.types || [], 'Files') >= 0) ev.preventDefault(); });
+  paginaNotas.addEventListener('drop', function (ev) {
+    if (!ev.dataTransfer || !ev.dataTransfer.files.length) return;
+    ev.preventDefault();
+    if (ev.target.closest && ev.target.closest('#nfZona')) return;   // a própria caixa já trata
+    escolher(ev.dataTransfer.files[0]);
+  });
+  $('btnNfManual').addEventListener('click', abrirManual);
 
-  SR.aoEntrar.notas = carregar;
-  window.SRNotas = { recarregar: carregar, registrar: registrar, escolher: escolher };
+  // Mudou o calendário: refaz a seleção. Com a tela escondida só marca; a conferência roda quando a pessoa voltar.
+  SR.aoMudarPeriodo(function () {
+    if (!f || f.gravada) return;
+    f.sel = null; f.tocou = false; f.periodoMudou = true; f.chaveEnviada = '';
+    if (visivelAgora()) { f.ui.periodo.textContent = textoPeriodo(); agendar(); } else f.velho = true;
+  });
+  SR.aoEntrar.notas = function () {
+    carregar();
+    if (f && f.velho) { f.velho = false; f.ui.periodo.textContent = textoPeriodo(); agendar(); }
+  };
+  window.SRNotas = { recarregar: carregar, registrar: registrarDe, escolher: escolher };
 })();
 </script>

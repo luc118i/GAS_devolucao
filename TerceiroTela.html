@@ -154,7 +154,7 @@
 
   function blocoManifestos(d) {
     var temFrete = !!d.frete;
-    var cab = [h('th', {}, 'Manifesto'), h('th', {}, 'Situação'), h('th', {}, 'Cadastro'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, SR.cfg.rotuloValor)];
+    var cab = [h('th', {}, 'Manifesto'), h('th', {}, 'Situação'), h('th', {}, 'Cadastro'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, SR.cfg.rotuloValor), h('th', {}, 'Pagamento')];
     if (temFrete) cab.push(h('th', { class: 'dir' }, 'Frete pago'), h('th', {}, 'Conferência do frete'));
     var visiveis = st.filtro ? d.manifestos.filter(function (m) { return st.filtro.manifestos.indexOf(m.manifesto) >= 0; }) : d.manifestos;
     var corpo = visiveis.map(function (m) {
@@ -164,7 +164,8 @@
         h('td', {}, SR.selo(statusManifesto(m.status), m.status || 'Sem status')),
         h('td', { class: 'nw' }, [String(m.cadastro || '—').slice(0, 10), m.baixa ? h('small', {}, 'baixa ' + String(m.baixa).slice(0, 10)) : null]),
         h('td', { class: 'dir' }, m.entregas === null || m.entregas === undefined ? '—' : String(m.entregas)),
-        h('td', { class: 'dir' }, m.valor === null || m.valor === undefined ? '—' : moeda(m.valor))
+        h('td', { class: 'dir' }, m.valor === null || m.valor === undefined ? '—' : moeda(m.valor)),
+        h('td', {}, m.status === 'Cancelado' ? '—' : m.pago ? SR.selo('ok', 'Pago' + (m.notaPaga ? ' · NF ' + m.notaPaga : '')) : SR.selo('neutro', 'Não pago'))
       ];
       if (temFrete) {
         cel.push(h('td', { class: 'dir' }, f && f.valorPago !== null ? [moeda(f.valorPago), f.acrescimo ? h('small', {}, '+' + moeda(f.acrescimo) + ' acima') : null] : '—'));

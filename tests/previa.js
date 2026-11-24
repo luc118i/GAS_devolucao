@@ -9,6 +9,7 @@
  *   --frete     matriz de valores (JSON) da aba de frete, no lugar da leitura da planilha do Google
  *   --amostra   deixa o arquivo disponível em /amostra (usado nos testes automáticos da tela)
  *   --nf        deixa um PDF de nota disponível em /nf (testar a leitura da nota)
+ *   --nfdir     pasta com PDFs de nota, servidos em /nf/<arquivo.pdf>
  * Não faz parte do Apps Script (ignorado pelo .claspignore).
  */
 const fs = require('fs');
@@ -70,6 +71,11 @@ function pagina() {
 http.createServer((req, res) => {
   const enviar = (codigo, tipo, corpo) => { res.writeHead(codigo, { 'Content-Type': tipo, 'Cache-Control': 'no-store' }); res.end(corpo); };
   if (req.method === 'GET' && req.url.split('?')[0] === '/') return enviar(200, 'text/html; charset=utf-8', pagina());
+  if (req.method === 'GET' && req.url.startsWith('/nf/') && opcao('nfdir')) {
+    const nome = path.basename(decodeURIComponent(req.url.slice(4)));
+    const arq = path.join(opcao('nfdir'), nome);
+    if (/.pdf$/i.test(nome) && fs.existsSync(arq)) return enviar(200, 'application/pdf', fs.readFileSync(arq));
+  }
   if (req.method === 'GET' && req.url === '/nf' && opcao('nf')) return enviar(200, 'application/pdf', fs.readFileSync(opcao('nf')));
   if (req.method === 'GET' && req.url === '/amostra' && opcao('amostra')) return enviar(200, 'application/octet-stream', fs.readFileSync(opcao('amostra')));
   const m = /^\/api\/(\w+)$/.exec(req.url);

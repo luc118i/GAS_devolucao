@@ -243,6 +243,12 @@ function testarRegras() {
   var cExtra = conferirNota(Object.assign({}, nf118b, { extras: [175162] }), mansF, fran, impF, pagAnt);
   igual('manifesto pedido pelo número entra mesmo fora do período', [cExtra.status, cExtra.total, cExtra.diferenca], ['CONFERE', 6355, 0]);
 
+  // NF registrada: os manifestos que ela cobriu continuam contando mesmo fora do período gravado (era o "NF menor/maior" na lista)
+  var nf118c = Object.assign({}, nf118, { chave: 'FRANCISCO-118', inicio: '2026-11-23', fim: '2026-11-29' });
+  var pagReg = estadoPagamentos([175162, 175201, 175296, 175341].map(function (n) { return { manifesto: n, pago: 'Sim', nota: 'FRANCISCO-118', numeroNf: '118' }; }));
+  var cReg = conferirNota(nf118c, mansF, fran, impF, pagReg);
+  igual('NF registrada com manifestos fora do período gravado continua conferindo', [cReg.status, cReg.total, cReg.diferenca, cReg.qtd], ['CONFERE', 6355, 0, 4]);
+
   // Duplicidade e sobreposição
   var gravada = Object.assign({}, nf13, { chave: 'CARLAO-13' });
   igual('mesma NF duas vezes', validarNotaContraExistentes(Object.assign({}, nf13, { chave: 'CARLAO-13' }), [gravada]).erros.length, 1);

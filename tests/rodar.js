@@ -62,4 +62,10 @@ if (arquivo) {
   console.log('  log: ' + base.log.map(l => l.tipo).join(', '));
   console.log('  terceiros na base: ' + base.terceiros.map(t => t.apelido + ' [' + t.placas + ' · ' + (t.codigos || 'sem código') + ']').join('; '));
 }
+// API de notas (manifestos sintéticos, sem arquivo)
+try {
+  const falhasNotas = require('./notas_api')();
+  if (falhasNotas.length) { console.error('FALHOU (API de notas): ' + falhasNotas.join('; ')); falhou = true; }
+} catch (e) { console.error('FALHOU (API de notas): ' + e.message); falhou = true; }
 process.exit(falhou ? 1 : 0);
+

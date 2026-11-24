@@ -46,6 +46,7 @@ function setup() {
   }
   if (!msg.length) msg.push('Nada a criar: as abas do sistema já existem.');
   msg.push('Manifestos na base: ' + repoLerManifestos_().length + ' | Terceiros: ' + repoLerTerceiros_().length);
+  novaVersaoDados_();   // respostas guardadas em cache passam a refletir as abas recém-criadas
   console.log(msg.join('\n'));
   return msg.join('\n');
 }
