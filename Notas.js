@@ -59,7 +59,7 @@ function normalizarNota(b) {
   else if (fim < ini) { erros.push('O fim do período é anterior ao início.'); n.inicio = ''; n.fim = ''; }
   else {
     n.inicio = ini; n.fim = fim;
-    if (diasEntre(ini, fim) + 1 > 31) erros.push('Período maior que 31 dias.');
+    if (diasEntre(ini, fim) + 1 > 70) erros.push('Período maior que 70 dias.');
     else {
       if (segundaDaSemana(ini) !== ini || somarDias(ini, 6) !== fim) avisos.push('O período não é uma semana de segunda a domingo (' + isoParaBR(ini) + ' a ' + isoParaBR(fim) + ').');
       if (n.emissao && dataHoraBR(n.emissao).iso < fim) avisos.push('A nota foi emitida antes do fim do período que ela cobre.');
@@ -68,6 +68,72 @@ function normalizarNota(b) {
 
   n.chave = normalizar(n.terceiro).replace(/ /g, '_') + '-' + n.numero;
   return { n: n, erros: erros, avisos: avisos };
+}
+
+// ── leitura do texto de uma NFS-e em PDF ────────────────────────────────────
+
+var RE_DINHEIRO_ = /(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/;
+
+/**
+ * Procura número, valor, emissão, CNPJ e chave de acesso no texto de uma nota (extraído do PDF no navegador).
+ * O leiaute muda de prefeitura para prefeitura, então devolve também os outros valores achados no documento
+ * (`valores`) para o usuário trocar o valor lido com um clique. Nunca grava nada.
+ * @param {string} texto
+ * @return {{numero: string, valor: string, valores: string[], emissao: string, hora: string, cnpj: string, chaveAcesso: string}}
+ */
+function lerTextoNota(texto) {
+  var t = String(texto || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ');
+  var plano = t.replace(/\s+/g, ' ');
+  var r = { numero: '', valor: '', valores: [], emissao: '', hora: '', cnpj: '', chaveAcesso: '' };
+
+  var rotulosNumero = [/N[úu]mero\s+da\s+NFS-?e[^0-9]{0,90}?(\d{1,10})(?![\d\/:.,])/i, /NFS-?e\s*(?:n[ºo°.]*|n[úu]mero)?\s*[:\-]?\s*(\d{1,10})(?![\d\/:.,])/i,
+    /N[úu]mero\s+(?:da\s+)?Nota[^0-9]{0,40}?(\d{1,10})(?![\d\/:.,])/i, /Nota\s+Fiscal[^0-9]{0,60}?N[ºo°.]*\s*[:\-]?\s*(\d{1,10})(?![\d\/:.,])/i];
+  for (var i = 0; i < rotulosNumero.length && !r.numero; i++) { var mn = rotulosNumero[i].exec(plano); if (mn) r.numero = mn[1].replace(/^0+(?=\d)/, ''); }
+
+  var rotulosValor = [/Valor\s+L[íi]quido(?:\s+da\s+NFS-?e)?/ig, /Valor\s+(?:Total\s+)?(?:da|do)\s+(?:NFS-?e|Nota|Servi[çc]o)s?/ig, /Valor\s+(?:Total\s+)?dos\s+Servi[çc]os/ig, /Valor\s+Total/ig, /Valor\s+do\s+Servi[çc]o/ig];
+  var vistos = {};
+  var junta = function (v) { if (!vistos[v]) { vistos[v] = true; r.valores.push(v); } };
+  rotulosValor.forEach(function (re) {
+    var m;
+    while ((m = re.exec(plano))) {
+      var d = RE_DINHEIRO_.exec(plano.slice(m.index + m[0].length, m.index + m[0].length + 160));
+      if (d) { if (!r.valor) r.valor = d[1]; junta(d[1]); }
+    }
+  });
+  var todos = plano.match(/(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}\b/g) || [];
+  todos.forEach(function (x) { var d = RE_DINHEIRO_.exec(x); if (d && numeroBR(d[1]) > 0) junta(d[1]); });
+  if (!r.valor && r.valores.length) r.valor = r.valores[0];
+  r.valores = r.valores.slice(0, 8);
+
+  var dh = /(\d{2}\/\d{2}\/\d{4})\s*(?:[àa]s\s*)?(\d{2}:\d{2}(?::\d{2})?)?/g, escolhido = null, mm;
+  var posEmissao = plano.search(/Emiss[ãa]o/i);
+  while ((mm = dh.exec(plano))) {
+    var perto = posEmissao >= 0 && mm.index >= posEmissao && mm.index - posEmissao < 160;
+    // vale a data com hora perto do rótulo "Emissão"; sem isso, a primeira data do documento
+    if (!escolhido || (perto && mm[2] && !escolhido.hora)) escolhido = { data: mm[1], hora: mm[2] || '', perto: perto };
+    if (escolhido.perto && escolhido.hora) break;
+  }
+  if (escolhido) {
+    var dt = dataHoraBR(escolhido.data);
+    if (dt && !dt.invalida) { r.emissao = dt.iso; r.hora = escolhido.hora ? escolhido.hora.slice(0, 5) : ''; }
+  }
+
+  var cj = /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/.exec(plano) || /\b\d{14}\b/.exec(plano);
+  if (cj) r.cnpj = somenteDigitos(cj[0]);
+  var ch = /\b\d{44,50}\b/.exec(plano);
+  if (ch) r.chaveAcesso = ch[0];
+  return r;
+}
+
+/** Terceiro do cadastro cujo apelido ou nome no Santri aparece no texto da nota. Só devolve se for um só. */
+function terceiroNoTexto(texto, terceiros) {
+  var alvo = ' ' + normalizar(texto) + ' ', achados = [];
+  terceiros.forEach(function (t) {
+    if (t.ativo === false) return;
+    var nomes = [t.apelido, t.nomeSantri].map(function (x) { return normalizar(x); }).filter(function (x) { return x.length >= 4; });
+    if (nomes.some(function (x) { return alvo.indexOf(' ' + x + ' ') >= 0; })) achados.push(t.apelido);
+  });
+  return achados.length === 1 ? achados[0] : '';
 }
 
 /** Duplicidade (mesmo terceiro e número) e sobreposição de período com outra nota do mesmo terceiro. */

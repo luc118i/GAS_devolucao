@@ -199,7 +199,7 @@
     renderPeriodo();
   }
   function fecharPop() { $('popPeriodo').classList.add('oculto'); $('btnPeriodo').setAttribute('aria-expanded', 'false'); }
-  function mostrarPeriodo(v) { $('navPeriodo').classList.toggle('oculto', !(v === 'home' || v === 'frete')); fecharPop(); }
+  function mostrarPeriodo(v) { $('navPeriodo').classList.toggle('oculto', !(v === 'home' || v === 'frete' || v === 'notas')); fecharPop(); }
 
   $('btnAnterior').addEventListener('click', function () { mover(-1); });
   $('btnProximo').addEventListener('click', function () { mover(1); });

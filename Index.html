@@ -147,13 +147,25 @@
       <div class="pagina-topo">
         <div>
           <h1>Notas fiscais</h1>
-          <p>Compara o valor da NF do terceiro com a soma dos manifestos da semana que ela cobre.</p>
-        </div>
-        <div class="pagina-acoes">
-          <button type="button" class="btn primario" id="btnNovaNota">Registrar NF</button>
+          <p>Suba o PDF da nota, escolha o período no calendário de análise (barra de cima) e confira se o valor bate com os manifestos.</p>
         </div>
       </div>
       <div id="notasAviso"></div>
+
+      <section class="cartao" id="nfCartao" aria-labelledby="tNf1">
+        <h2 id="tNf1">Conferir uma nota</h2>
+        <div id="nfZona" class="zona-fotos" tabindex="0" role="button" aria-label="Enviar o PDF da nota: arraste o arquivo ou clique para escolher">
+          <div><strong>Arraste o PDF da nota para cá</strong> ou <span class="link">clique para escolher</span></div>
+          <div class="item-meta">O número, o valor e a emissão são lidos do arquivo · nada é gravado antes da sua confirmação</div>
+          <input type="file" id="nfArquivo" accept=".pdf,application/pdf" hidden>
+        </div>
+        <div class="imp-progresso oculto" id="nfProgresso" role="status" aria-live="polite"></div>
+        <div id="nfErro"></div>
+        <div id="nfForm"></div>
+        <p class="item-meta" style="margin-top: var(--e-3)"><button type="button" class="link" id="btnNfManual" style="background:none;border:0;padding:0;cursor:pointer;font:inherit">Prefiro preencher sem o PDF</button></p>
+      </section>
+
+      <h2 class="titulo-secao" style="margin: var(--e-6) 0 var(--e-3); font-size: var(--fs-md)">Notas já registradas</h2>
       <div class="lista-ocorrencias" id="notasLista"></div>
     </div>
 

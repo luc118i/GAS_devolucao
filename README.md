@@ -149,7 +149,7 @@ A NFS-e do terceiro **não traz período nem manifestos**: só número, emissão
 com o **período que cobre** (segunda a domingo). Em branco, vale a semana anterior à emissão (é a rotina da planilha:
 a NF 13 do Carlão, emitida em 10/11/2026, cobre 02 a 08/11).
 
-**Como usar:** *Notas fiscais → Registrar NF* (terceiro, número, data e hora de emissão, valor, período, nome do PDF).
+**Como usar:** *Notas fiscais* → arraste o PDF da nota. O número, o valor e a emissão são lidos no navegador (pdf.js, carregado do cdnjs; o arquivo não sobe para o servidor) e o terceiro é reconhecido pelo nome. O período é o do calendário de análise da barra de cima. A conferência roda sozinha e *Registrar NF* grava. Se o PDF for imagem ou o leitor falhar, "Prefiro preencher sem o PDF".
 *Conferir* mostra o resultado sem gravar; *Registrar NF* grava na `APP_NOTAS`. Quem já tinha a Fase 1 instalada
 precisa rodar `setup` de novo (só cria a aba que falta).
 

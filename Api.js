@@ -264,6 +264,16 @@ function listarNotas() {
   });
 }
 
+/** Lê o texto extraído do PDF da nota e sugere o terceiro. Não grava. */
+function lerNotaPdf(texto) {
+  return api_('lerNotaPdf', function () {
+    exigirNotas_();
+    texto = String(texto || '').slice(0, 200000);
+    var lido = lerTextoNota(texto);
+    return { lido: lido, terceiro: terceiroNoTexto(texto, repoLerTerceiros_()), temTexto: texto.replace(/\s/g, '').length > 30 };
+  });
+}
+
 /** Confere uma nota digitada antes de registrar. Não grava. */
 function previaNota(bruta) {
   return api_('previaNota', function () { exigirNotas_(); return prepararNota_(bruta); });

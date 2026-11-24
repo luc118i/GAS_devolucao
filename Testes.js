@@ -169,6 +169,17 @@ function testarRegras() {
   igual('NF: valor inválido', normalizarNota({ terceiro: 'X', numero: '1', emissao: '10/11/2026', valor: 'abc' }).erros.length >= 1, true);
   igual('NF: fim antes do início', normalizarNota({ terceiro: 'X', numero: '1', emissao: '10/11/2026', valor: '1', inicio: '2026-11-08', fim: '2026-11-02' }).erros, ['O fim do período é anterior ao início.']);
 
+  // leitura do texto de uma NFS-e em PDF
+  var nfsA = 'PREFEITURA MUNICIPAL\nNOTA FISCAL DE SERVIÇOS ELETRÔNICA - NFS-e\nNúmero da NFS-e: 13\nData e Hora de Emissão: 10/11/2026 08:42:41\nPrestador: CARLOS JOSE GOMES MELO CNPJ 68.646.994/0001-51\nValor dos Serviços R$ 5.030,00\nValor Líquido da NFS-e R$ 5.030,00\nBase de Cálculo 5.030,00';
+  var la = lerTextoNota(nfsA);
+  igual('PDF NF: número, valor e emissão', [la.numero, la.valor, la.emissao, la.hora, la.cnpj], ['13', '5.030,00', '2026-11-10', '08:42', '68646994000151']);
+  var nfsB = 'Número da NFS-e Competência Data e Hora da emissão\n2041 01/11/2026 10/11/2026 08:42:41\nValor Líquido da NFS-e\nR$ 1.250,50';
+  var lb = lerTextoNota(nfsB);
+  igual('PDF NF: rótulos em linha e valores abaixo', [lb.numero, lb.valor, lb.emissao], ['2041', '1.250,50', '2026-11-10']);
+  igual('PDF NF: texto vazio não quebra', lerTextoNota('').numero, '');
+  igual('PDF NF: terceiro pelo nome no Santri', terceiroNoTexto(nfsA, [{ apelido: 'Carlão', nomeSantri: 'CARLOS JOSE GOMES MELO', ativo: true }, { apelido: 'Outro', nomeSantri: 'FULANO DE TAL', ativo: true }]), 'Carlão');
+  igual('PDF NF: nome ambíguo não sugere', terceiroNoTexto(nfsA, [{ apelido: 'Carlão', nomeSantri: 'CARLOS JOSE GOMES MELO' }, { apelido: 'Carlos', nomeSantri: 'CARLOS JOSE GOMES MELO' }]), '');
+
   var carlao = [{ apelido: 'Carlão', placas: 'JHD-6019', tipo: 'TOCO', codigos: '11177', nomeSantri: 'CARLOS JOSE GOMES MELO', ativo: true }];
   var man = function (num, cad, baixa, valor, status) {
     return { manifesto: num, empresa: '1 - SIA', cadastro: cad, baixa: baixa, status: status || 'Baixado', adicionalManual: valor, veiculo: 'JHD-6019', codMotorista: '11177' };
