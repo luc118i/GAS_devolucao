@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-25 r21 (análise de motoboy)',
+  VERSAO: '2026-11-25 r24 (motoboy: nova visão de auditoria)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
@@ -31,6 +31,10 @@ var CONFIG = {
   ABA_FRETES: 'APP_FRETES',
   ABA_FRETES_HIST: 'APP_FRETES_HIST',
   ABA_SINCRONIZACOES: 'APP_SINCRONIZACOES',
+  /** Entregas dos motoboys vindas do Santri (uma linha por entrega do relatório), para a tela "Análise de motoboy" abrir sem novo envio. */
+  ABA_MOTOBOY: 'APP_MOTOBOY',
+  /** Frete cobrado do cliente por pedido (relatório "Relação de fretes sobre vendas" do Santri), para comparar com o frete pago ao motoboy. */
+  ABA_FRETE_VENDAS: 'APP_FRETE_VENDAS',
 
   FRETE: {
     /** ID da planilha de frete (a "[SR] Produção P.C.P."). Vem da propriedade de script FRETE_PLANILHA_ID. */
@@ -63,7 +67,13 @@ var CONFIG = {
    * Motoboys: motoristas do Santri que entregam de moto. A tela "Análise de motoboy" os reconhece pelo código do motorista
    * (o número antes do nome, ex.: "479.261 - VERTEX BRASIL"), sem pontos. Para incluir outro, acrescente o código aqui.
    */
-  MOTOBOY: { CODIGOS: ['479261', '453504', '125577'] },
+  MOTOBOY: {
+    CODIGOS: ['479261', '453504', '125577'],
+    /** Até quanto o Adicional manual do Santri pode diferir do frete dos pedidos e ainda contar como arredondamento. Curta de propósito: no motoboy R$ 5 a menos por pedido já é diferença. */
+    TOLERANCIA_ARREDONDAMENTO: 1,
+    /** Pedido que não está no relatório de fretes só conta como "sem frete cobrado" a partir de tantos dias depois do início do período exportado (o pedido pode ter sido recebido antes da entrega). */
+    MARGEM_COBERTURA_DIAS: 15
+  },
 
   /** Coluna do relatório que vale como valor a pagar do manifesto (id em CAMPOS). */
   CAMPO_VALOR: 'adicionalManual',
@@ -226,6 +236,62 @@ var CAMPOS_FRETE_HIST = [
   { id: 'para', titulo: 'Para', tipo: 'texto' },
   { id: 'linhaOrigem', titulo: 'Linha na planilha de frete', tipo: 'numero' },
   { id: 'usuario', titulo: 'Usuário', tipo: 'texto' }
+];
+
+/**
+ * Entregas dos motoboys (APP_MOTOBOY), uma por linha do relatório "Relação manifestos" com entregas. Os dados do manifesto
+ * (motorista, adicional manual, status) se repetem em cada linha dele; manifesto sem entregas fica com uma linha de pedido vazio.
+ * Importar de novo o mesmo manifesto substitui as linhas dele.
+ */
+var CAMPOS_MOTOBOY = [
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'manifesto', titulo: 'Manifesto', tipo: 'inteiro' },
+  { id: 'data', titulo: 'Data', tipo: 'data' },
+  { id: 'cadastro', titulo: 'Data de cadastro', tipo: 'datahora' },
+  { id: 'status', titulo: 'Status', tipo: 'texto' },
+  { id: 'codMotorista', titulo: 'Cód. motorista', tipo: 'texto' },
+  { id: 'motorista', titulo: 'Motorista', tipo: 'texto' },
+  { id: 'veiculo', titulo: 'Veículo', tipo: 'texto' },
+  { id: 'adicionalManual', titulo: 'Adicional manual', tipo: 'numero' },
+  { id: 'qtdEntregas', titulo: 'Quantidade de entregas', tipo: 'numero' },
+  { id: 'qtdEnderecos', titulo: 'Quantidade de endereços', tipo: 'numero' },
+  { id: 'pesoProdutos', titulo: 'Peso dos produtos', tipo: 'numero' },
+  { id: 'entrega', titulo: 'Entrega', tipo: 'texto' },
+  { id: 'nota', titulo: 'Número nota', tipo: 'texto' },
+  { id: 'pedido', titulo: 'Pedido', tipo: 'texto' },
+  { id: 'cliente', titulo: 'Cliente', tipo: 'texto' },
+  { id: 'retorno', titulo: 'Tipo retorno', tipo: 'texto' },
+  { id: 'origem', titulo: 'Local de estoque', tipo: 'texto' },
+  { id: 'peso', titulo: 'Peso', tipo: 'numero' },
+  { id: 'valorProdutos', titulo: 'Valor produtos', tipo: 'numero' },
+  { id: 'rota', titulo: 'Rota', tipo: 'texto' },
+  { id: 'logradouro', titulo: 'Logradouro', tipo: 'texto' },
+  { id: 'numero', titulo: 'Número', tipo: 'texto' },
+  { id: 'complemento', titulo: 'Complemento', tipo: 'texto' },
+  { id: 'bairro', titulo: 'Bairro', tipo: 'texto' },
+  { id: 'cidade', titulo: 'Cidade', tipo: 'texto' },
+  { id: 'estado', titulo: 'Estado', tipo: 'texto' },
+  { id: 'cep', titulo: 'CEP', tipo: 'texto' },
+  { id: 'importadoEm', titulo: 'Importado em', tipo: 'datahora' },
+  { id: 'usuario', titulo: 'Importado por', tipo: 'texto' },
+  { id: 'arquivo', titulo: 'Arquivo', tipo: 'texto' }
+];
+
+/** Frete cobrado do cliente (APP_FRETE_VENDAS), uma linha por pedido do relatório "Relação de fretes sobre vendas" (linhas PED; as devoluções não entram). */
+var CAMPOS_FRETE_VENDA = [
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'pedido', titulo: 'Pedido', tipo: 'texto' },
+  { id: 'data', titulo: 'Data de recebimento', tipo: 'data' },
+  { id: 'cliente', titulo: 'Cliente', tipo: 'texto' },
+  { id: 'valorPedido', titulo: 'Valor líquido do pedido', tipo: 'numero' },
+  { id: 'tipoFrete', titulo: 'Tipo de frete', tipo: 'texto' },
+  { id: 'valorFrete', titulo: 'Valor do frete', tipo: 'numero' },
+  { id: 'pct', titulo: '% frete', tipo: 'numero' },
+  { id: 'vendedor', titulo: 'Vendedor', tipo: 'texto' },
+  { id: 'empresa', titulo: 'Empresa', tipo: 'texto' },
+  { id: 'importadoEm', titulo: 'Importado em', tipo: 'datahora' },
+  { id: 'usuario', titulo: 'Importado por', tipo: 'texto' },
+  { id: 'arquivo', titulo: 'Arquivo', tipo: 'texto' }
 ];
 
 var CAMPOS_SINCRONIZACAO = [

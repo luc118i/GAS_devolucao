@@ -97,7 +97,7 @@ var ROTULO_COMPARATIVO = {
 /**
  * Adicional manual do Santri (o que foi registrado como pago ao motoboy no manifesto) contra o frete lançado nos pedidos da planilha.
  * Diferença = adicional − frete dos pedidos: positiva = pago a mais do que os pedidos justificam; negativa = pago a menos.
- * Até R$ 0,01 confere; até a folga de arredondamento da auditoria de frete é só arredondamento.
+ * Até R$ 0,01 confere; até CONFIG.MOTOBOY.TOLERANCIA_ARREDONDAMENTO (R$ 1) é só arredondamento; acima disso é pago a mais ou a menos.
  */
 function compararAdicionalComFrete_(adicional, freteDosPedidos) {
   var tem = function (v) { return typeof v === 'number'; };
@@ -107,7 +107,7 @@ function compararAdicionalComFrete_(adicional, freteDosPedidos) {
   if (!tem(freteDosPedidos)) return r('SEM_FRETE', 'erro');
   var dif = arredondar2(adicional - freteDosPedidos), abs = Math.abs(dif);
   if (abs <= CONFIG.FRETE.TOLERANCIA_VALOR) return r('CONFERE', 'ok', 0);
-  if (abs <= CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO) return r('ARREDONDAMENTO', 'info', dif);
+  if (abs <= CONFIG.MOTOBOY.TOLERANCIA_ARREDONDAMENTO) return r('ARREDONDAMENTO', 'info', dif);
   return dif > 0 ? r('PAGO_A_MAIS', 'erro', dif) : r('PAGO_A_MENOS', 'aviso', dif);
 }
 
@@ -115,9 +115,10 @@ function compararAdicionalComFrete_(adicional, freteDosPedidos) {
  * Cruza as entregas dos motoboys com as linhas da planilha de frete.
  * @param {{manifestos: Object[], entregas: Object[]}} rel  saída de interpretarEntregasMotoboy
  * @param {Object[]} fretes  linhas de frete (APP_FRETES), qualquer situação
+ * @param {Object} [vendas]  saída de indexarFreteVendas (frete cobrado do cliente); sem ela as colunas de cobrança ficam vazias
  * @return {{entregas: Object[], manifestos: Object[], soNaPlanilha: Object[], locais: Object[], resumo: Object}}
  */
-function cruzarMotoboyComFrete(rel, fretes) {
+function cruzarMotoboyComFrete(rel, fretes, vendas) {
   var ativos = fretes.filter(function (l) { return l.situacao !== 'Removido'; });
   var porPedido = {}, porManifesto = {};
   ativos.forEach(function (l) {
@@ -148,7 +149,13 @@ function cruzarMotoboyComFrete(rel, fretes) {
     var status = doManifesto.length ? 'COM_FRETE' : achadas.length ? 'OUTRO_MANIFESTO' : 'SEM_FRETE';
     var ref = doManifesto[0] || achadas[0] || null, av = ref ? avaliarPedidoFrete(ref) : null;
     var onde = achadas.map(function (l) { return l.manifesto; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+    // frete cobrado do cliente (Santri) e a margem em relação ao que a planilha lançou para o pedido
+    var cob = cobrancaDoPedido(e.pedido, e.data, vendas);
+    var fretePago = status === 'COM_FRETE' && ref ? (typeof ref.valor === 'number' ? ref.valor : arredondar2(valorTabelaLinha_(ref))) : null;
+    var margem = fretePago !== null && cob.valor !== null ? arredondar2(cob.valor - fretePago) : null;
     return Object.assign({}, e, {
+      cobranca: cob.status, rotuloCobranca: ROTULO_COBRANCA[cob.status], freteCobrado: cob.valor, tipoFreteCobrado: cob.linha ? cob.linha.tipoFrete : '', dataRecebimento: cob.linha ? cob.linha.data : '',
+      valorPedidoVenda: cob.linha ? cob.linha.valorPedido : null, pctFrete: cob.linha ? cob.linha.pct : null, fretePago: fretePago, margem: margem,
       status: status, rotuloStatus: ROTULO_FRETE_ENTREGA[status], manifestosFrete: onde, linhasFrete: achadas.length, repetido: doManifesto.length > 1,
       tipo: ref ? ref.tipo : '', custo: ref && typeof ref.custo === 'number' ? ref.custo : null, valorTabela: ref && typeof ref.valor === 'number' ? ref.valor : null,
       extra: ref && typeof ref.extra === 'number' ? ref.extra : null, motivo: ref ? ref.motivo || '' : '', motoristaPlanilha: ref ? ref.motorista || '' : '',
@@ -163,10 +170,21 @@ function cruzarMotoboyComFrete(rel, fretes) {
     var linhas = porManifesto[m.manifesto] || [], es = entregas.filter(function (e) { return e.manifesto === m.manifesto; });
     var comValor = linhas.filter(function (l) { return typeof l.valorPago === 'number'; });
     var pago = comValor.length ? arredondar2(comValor.reduce(function (s, l) { return s + l.valorPago; }, 0)) : null;
-    var tabela = arredondar2(linhas.reduce(function (s, l) { return s + valorTabelaLinha_(l); }, 0));
+    // O frete do manifesto só conta os pedidos que o Santri tem nele. Pedido que a planilha lançou nesse manifesto mas que o Santri não tem
+    // (número de manifesto digitado errado, por exemplo) fica à parte: não entra na comparação e é mostrado como "pedido fora do Santri".
+    var doSantri = {}; es.forEach(function (e) { doSantri[e.pedido] = true; });
+    var vistosLinha = {}, linhasSantri = [], extras = [];
+    linhas.forEach(function (l) {
+      var k = chavePedido_(l.pedido);
+      if (!doSantri[k]) { extras.push(l); return; }
+      if (vistosLinha[k]) return;   // pedido repetido na planilha: conta uma vez
+      vistosLinha[k] = true; linhasSantri.push(l);
+    });
+    var tabela = arredondar2(linhasSantri.reduce(function (s, l) { return s + valorTabelaLinha_(l); }, 0));
+    var valorExtras = arredondar2(extras.reduce(function (s, l) { return s + valorTabelaLinha_(l); }, 0));
     var pedidosFrete = {}; linhas.forEach(function (l) { pedidosFrete[chavePedido_(l.pedido)] = true; });
     var foraDoSantri = Object.keys(pedidosFrete).filter(function (p) { return !pedidosSantri[p]; });
-    var comp = compararAdicionalComFrete_(m.adicionalManual, linhas.length ? tabela : null);
+    var comp = compararAdicionalComFrete_(m.adicionalManual, linhasSantri.length ? tabela : null);
     return {
       comparativo: comp.codigo, rotuloComparativo: comp.rotulo, nivelComparativo: comp.nivel, diferencaAdicional: comp.diferenca,
       manifesto: m.manifesto, data: m.data, cadastro: m.cadastro, status: m.status, motorista: m.motorista, codMotorista: m.codMotorista, veiculo: m.veiculo,
@@ -174,7 +192,7 @@ function cruzarMotoboyComFrete(rel, fretes) {
       comFrete: es.filter(function (e) { return e.status === 'COM_FRETE'; }).length,
       outroManifesto: es.filter(function (e) { return e.status === 'OUTRO_MANIFESTO'; }).length,
       semFrete: es.filter(function (e) { return e.status === 'SEM_FRETE'; }).length,
-      naPlanilha: linhas.length > 0, pedidosPlanilha: Object.keys(pedidosFrete).length, tabela: tabela, valorPago: pago,
+      naPlanilha: linhasSantri.length > 0, pedidosPlanilha: linhasSantri.length, linhasExtras: extras.length, valorExtras: valorExtras, tabela: tabela, valorPago: pago,
       diferencaSantri: pago !== null && typeof m.adicionalManual === 'number' ? arredondar2(pago - m.adicionalManual) : null,
       pedidosForaDoSantri: foraDoSantri
     };
@@ -210,8 +228,22 @@ function cruzarMotoboyComFrete(rel, fretes) {
   locais.forEach(function (g) { g.rotas = Object.keys(g.rotas).join(', '); g.custo = arredondar2(g.custo); g.peso = arredondar2(g.peso); });
   locais.sort(function (a, b) { return b.entregas - a.entregas || a.local.localeCompare(b.local); });
 
+  var comparaveis = manifestos.filter(function (m) { return ['CONFERE', 'ARREDONDAMENTO', 'PAGO_A_MAIS', 'PAGO_A_MENOS'].indexOf(m.comparativo) >= 0; });
   var com = entregas.filter(function (e) { return e.status === 'COM_FRETE'; });
+  // margem do frete: só onde se sabe o que foi cobrado e o que foi lançado como pago
+  var casados = entregas.filter(function (e) { return e.margem !== null; });
+  var soma = function (lista, f) { return arredondar2(lista.reduce(function (t, e) { return t + f(e); }, 0)); };
+  var pagoSemCobrar = casados.filter(function (e) { return e.cobranca === 'NAO_COBRADO' && e.fretePago > 0.005; });
+  var pagoAcima = casados.filter(function (e) { return e.cobranca === 'COBRADO' && e.margem < -0.005; });
+  var cobradoSemFrete = entregas.filter(function (e) { return e.cobranca === 'COBRADO' && e.status === 'SEM_FRETE'; });
   var resumo = {
+    vendasBase: !!(vendas && vendas.tem), cobrancaConhecida: entregas.filter(function (e) { return e.cobranca === 'COBRADO' || e.cobranca === 'NAO_COBRADO'; }).length,
+    qtdCobrados: entregas.filter(function (e) { return e.cobranca === 'COBRADO'; }).length, semDadoCobranca: entregas.filter(function (e) { return e.cobranca === 'SEM_DADO'; }).length,
+    margemQtd: casados.length, margemCobrado: soma(casados, function (e) { return e.freteCobrado; }), margemPago: soma(casados, function (e) { return e.fretePago; }),
+    margemTotal: soma(casados, function (e) { return e.margem; }),
+    qtdPagoSemCobrar: pagoSemCobrar.length, valorPagoSemCobrar: soma(pagoSemCobrar, function (e) { return e.fretePago; }),
+    qtdPagoAcima: pagoAcima.length, valorPagoAcima: soma(pagoAcima, function (e) { return -e.margem; }),
+    qtdCobradoSemFrete: cobradoSemFrete.length, valorCobradoSemFrete: soma(cobradoSemFrete, function (e) { return e.freteCobrado; }),
     manifestos: manifestos.length, entregas: entregas.length, linhasSantri: rel.entregas.length, comRetorno: entregas.filter(function (e) { return e.temRetorno; }).length, comFrete: com.length,
     outroManifesto: entregas.filter(function (e) { return e.status === 'OUTRO_MANIFESTO'; }).length,
     semFrete: entregas.filter(function (e) { return e.status === 'SEM_FRETE'; }).length,
@@ -224,8 +256,89 @@ function cruzarMotoboyComFrete(rel, fretes) {
     qtdAMais: manifestos.filter(function (m) { return m.comparativo === 'PAGO_A_MAIS'; }).length,
     qtdAMenos: manifestos.filter(function (m) { return m.comparativo === 'PAGO_A_MENOS'; }).length,
     freteDosPedidos: arredondar2(manifestos.reduce(function (t, m) { return t + (m.naPlanilha ? m.tabela : 0); }, 0)),
+    qtdComparaveis: comparaveis.length,
+    adicionalComparavel: arredondar2(comparaveis.reduce(function (t, m) { return t + m.adicionalManual; }, 0)),
+    freteComparavel: arredondar2(comparaveis.reduce(function (t, m) { return t + m.tabela; }, 0)),
+    qtdPagoDiferente: manifestos.filter(function (m) { return m.diferencaSantri !== null && Math.abs(m.diferencaSantri) > 0.01; }).length,
+    difPagoAdicional: arredondar2(manifestos.reduce(function (t, m) { return t + (m.diferencaSantri || 0); }, 0)),
     manifestosSemPlanilha: manifestos.filter(function (m) { return !m.naPlanilha; }).length,
     periodo: datas.length ? { de: datas[0], ate: datas[datas.length - 1] } : null
   };
   return { entregas: entregas, manifestos: manifestos, soNaPlanilha: soNaPlanilha, locais: locais, resumo: resumo };
+}
+
+// ── base guardada (APP_MOTOBOY) ─────────────────────────────────────────────
+
+/**
+ * Linhas da APP_MOTOBOY para o que o relatório trouxe: uma por entrega, com os dados do manifesto repetidos.
+ * Manifesto sem nenhuma entrega vira uma linha de pedido vazio, para não se perder o adicional manual dele.
+ * @param {{manifestos: Object[], entregas: Object[]}} rel  saída de interpretarEntregasMotoboy
+ * @param {{quando: string, usuario: string, arquivo: string}} meta
+ */
+function linhasMotoboyDoRelatorio(rel, meta) {
+  var linhas = [];
+  rel.manifestos.forEach(function (m) {
+    var base = {
+      manifesto: m.manifesto, data: m.data, cadastro: m.cadastro, status: m.status, codMotorista: m.codMotorista, motorista: m.motorista, veiculo: m.veiculo,
+      adicionalManual: m.adicionalManual, qtdEntregas: m.qtdEntregas, qtdEnderecos: m.qtdEnderecos, pesoProdutos: m.pesoProdutos,
+      importadoEm: meta.quando, usuario: meta.usuario, arquivo: meta.arquivo
+    };
+    var es = rel.entregas.filter(function (e) { return e.manifesto === m.manifesto; });
+    if (!es.length) { linhas.push(Object.assign({ chave: m.manifesto + '|0' }, base)); return; }
+    es.forEach(function (e) {
+      linhas.push(Object.assign({ chave: m.manifesto + '|' + e.entrega }, base, {
+        entrega: e.entrega, nota: e.nota, pedido: e.pedido, cliente: e.cliente, retorno: e.retorno, origem: e.origem, peso: e.peso, valorProdutos: e.valorProdutos,
+        rota: e.rota, logradouro: e.logradouro, numero: e.numero, complemento: e.complemento, bairro: e.bairro, cidade: e.cidade, estado: e.estado, cep: e.cep
+      }));
+    });
+  });
+  return linhas;
+}
+
+/** Volta das linhas guardadas para o formato que o cruzamento usa (manifestos e entregas). */
+function relatorioDeLinhasMotoboy(linhas) {
+  var manifestos = [], entregas = [], vistos = {};
+  linhas.forEach(function (l) {
+    if (!vistos[l.manifesto]) {
+      vistos[l.manifesto] = true;
+      manifestos.push({
+        manifesto: l.manifesto, empresa: '', cadastro: l.cadastro, data: l.data, status: l.status, codMotorista: l.codMotorista, motorista: l.motorista, veiculo: l.veiculo,
+        adicionalManual: l.adicionalManual, qtdEntregas: l.qtdEntregas, qtdEnderecos: l.qtdEnderecos, pesoProdutos: l.pesoProdutos, linha: l._linha || 0
+      });
+    }
+    if (!l.pedido) return;
+    entregas.push({
+      entrega: l.entrega, manifesto: l.manifesto, data: l.data, motorista: l.motorista, pedido: l.pedido, pedidoTexto: l.pedido, nota: l.nota, cliente: l.cliente, retorno: l.retorno,
+      origem: l.origem, peso: l.peso, valorProdutos: l.valorProdutos, rota: l.rota, logradouro: l.logradouro, numero: l.numero, complemento: l.complemento,
+      bairro: l.bairro, cidade: l.cidade, estado: l.estado, cep: l.cep, linha: l._linha || 0
+    });
+  });
+  manifestos.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : a.manifesto - b.manifesto; });
+  return { manifestos: manifestos, entregas: entregas };
+}
+
+function assinaturaMotoboy_(linhas) {
+  return JSON.stringify(linhas.map(function (l) {
+    var o = {};
+    CAMPOS_MOTOBOY.forEach(function (c) { if (['importadoEm', 'usuario', 'arquivo'].indexOf(c.id) < 0) { var v = l[c.id]; o[c.id] = v === undefined || v === '' ? null : v; } });
+    return o;
+  }).sort(function (a, b) { return a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0; }));
+}
+
+/**
+ * Junta o que foi importado ao que já estava guardado. O manifesto que veio no arquivo substitui as linhas antigas dele
+ * (o Santri pode ter mudado status, adicional ou entregas); o que não veio fica como está. Manifesto igual ao guardado mantém a data da importação original.
+ * @return {{finais: Object[], mudou: boolean, resumo: {novos: number, atualizados: number, iguais: number}}}
+ */
+function mesclarMotoboy(existentes, novas) {
+  var porM = function (lista) { var o = {}; lista.forEach(function (l) { (o[l.manifesto] = o[l.manifesto] || []).push(l); }); return o; };
+  var ant = porM(existentes), nov = porM(novas), resumo = { novos: 0, atualizados: 0, iguais: 0 }, finais = [];
+  existentes.forEach(function (l) { if (!nov[l.manifesto]) finais.push(l); });
+  Object.keys(nov).forEach(function (m) {
+    if (!ant[m]) { resumo.novos++; nov[m].forEach(function (l) { finais.push(l); }); return; }
+    if (assinaturaMotoboy_(ant[m]) === assinaturaMotoboy_(nov[m])) { resumo.iguais++; ant[m].forEach(function (l) { finais.push(l); }); return; }
+    resumo.atualizados++; nov[m].forEach(function (l) { finais.push(l); });
+  });
+  finais.sort(function (a, b) { return a.data < b.data ? -1 : a.data > b.data ? 1 : (a.manifesto - b.manifesto) || (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0); });
+  return { finais: finais, mudou: resumo.novos > 0 || resumo.atualizados > 0, resumo: resumo };
 }

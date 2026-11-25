@@ -672,33 +672,124 @@ function historicoFrete(manifesto) {
 
 // ── análise de motoboy ──────────────────────────────────────────────────────
 
+function exigirMotoboy_() {
+  exigirFrete_();
+  if (!repoMotoboyPronto_()) throw new Error('A aba ' + CONFIG.ABA_MOTOBOY + ' ainda não existe. Rode a função "setup" no editor do Apps Script.');
+}
+
 /**
- * Lê a "Relação manifestos" com entregas, fica só com os manifestos dos motoboys (CONFIG.MOTOBOY.CODIGOS) e cruza cada entrega
- * com a planilha de frete: tem frete? quanto? Também aponta o que a planilha tem como motoboy e o Santri não mostra.
- * Não grava nada: o arquivo só é lido.
+ * Guarda na APP_MOTOBOY as entregas dos motoboys (CONFIG.MOTOBOY.CODIGOS) do relatório "Relação manifestos" exportado com entregas.
+ * O manifesto que já estava guardado é substituído pelo do arquivo; os demais ficam. Não mexe em mais nada.
  * @param {{nome: string, base64: string}} arquivo
  */
-function analisarMotoboy(arquivo) {
-  return api_('analisarMotoboy', function () {
-    exigirFrete_();
+function importarMotoboy(arquivo) {
+  return api_('importarMotoboy', function () {
+    exigirMotoboy_();
     var lido = linhasDoArquivo_(arquivo);
+    if (ehRelatorioFreteVendas(lido.linhas)) return importarFreteVendas_(lido, arquivo);
     var rel = interpretarEntregasMotoboy(lido.linhas);
-    if (!rel.manifestos.length || !rel.entregas.length) return { pronto: true, vazio: true, avisos: rel.avisos, emitido: rel.emitido, outrosManifestos: rel.outrosManifestos, codigos: CONFIG.MOTOBOY.CODIGOS };
-    var datas = rel.manifestos.map(function (m) { return m.data; }).sort(), de = somarDias(datas[0], -2), ate = somarDias(datas[datas.length - 1], 2);
-    if (diasEntre(datas[0], datas[datas.length - 1]) > CONFIG.LIMITES.diasMotoboy) throw new Error('Os manifestos de motoboy do arquivo cobrem mais de ' + CONFIG.LIMITES.diasMotoboy + ' dias. Exporte um período menor.');
-    // Manifestos que a planilha de frete usa para os pedidos do arquivo (podem ser outros que não os do Santri).
+    var nome = String(arquivo.nome || '').slice(0, 150);
+    if (!rel.manifestos.length || !rel.entregas.length) return { tipo: 'entregas', gravou: false, avisos: rel.avisos, emitido: rel.emitido, outrosManifestos: rel.outrosManifestos, arquivo: nome };
+    var trava = LockService.getScriptLock();
+    if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
+    try {
+      var quando = agoraTexto_(), usuario = usuario_() || 'tela';
+      var r = mesclarMotoboy(repoLerMotoboy_(), linhasMotoboyDoRelatorio(rel, { quando: quando, usuario: usuario, arquivo: nome }));
+      if (r.mudou) {
+        repoGravarMotoboy_(r.finais);
+        novaVersaoDados_();
+        registrarLog_('MOTOBOY IMPORTADO', usuario, JSON.stringify({ arquivo: nome, manifestos: rel.manifestos.length, novos: r.resumo.novos, atualizados: r.resumo.atualizados }));
+      }
+      var datas = rel.manifestos.map(function (m) { return m.data; }).sort();
+      var pedidos = {}; rel.entregas.forEach(function (e) { pedidos[e.manifesto + '|' + e.pedido] = true; });
+      return {
+        tipo: 'entregas', gravou: r.mudou, arquivo: nome, emitido: rel.emitido, manifestos: rel.manifestos.length, pedidos: Object.keys(pedidos).length, linhas: rel.entregas.length,
+        novos: r.resumo.novos, atualizados: r.resumo.atualizados, iguais: r.resumo.iguais, outrosManifestos: rel.outrosManifestos, avisos: rel.avisos,
+        periodo: { de: datas[0], ate: datas[datas.length - 1] }
+      };
+    } finally {
+      trava.releaseLock();
+    }
+  });
+}
+
+/** Guarda na APP_FRETE_VENDAS o frete cobrado do cliente por pedido (relatório "Relação de fretes sobre vendas") e o período que o arquivo cobre. */
+function importarFreteVendas_(lido, arquivo) {
+  if (!repoFreteVendasPronto_()) throw new Error('A aba ' + CONFIG.ABA_FRETE_VENDAS + ' ainda não existe. Rode a função "setup" no editor do Apps Script.');
+  var rel = interpretarFretesSobreVendas(lido.linhas), nome = String(arquivo.nome || '').slice(0, 150);
+  if (!rel.pedidos.length) return { tipo: 'vendas', gravou: false, avisos: rel.avisos, arquivo: nome };
+  var trava = LockService.getScriptLock();
+  if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
+  try {
+    var quando = agoraTexto_(), usuario = usuario_() || 'tela';
+    var r = mesclarFreteVendas(repoLerFreteVendas_(), linhasFreteVendas(rel, { quando: quando, usuario: usuario, arquivo: nome }));
+    if (r.mudou) repoGravarFreteVendas_(r.finais);
+    var cob = [];
+    try { cob = JSON.parse(propriedadeScript_('FRETE_VENDAS_COBERTURA') || '[]'); } catch (e) { cob = []; }
+    propriedadeScript_('FRETE_VENDAS_COBERTURA', JSON.stringify(somarCoberturaFreteVendas(cob, { de: rel.periodo.de, ate: rel.periodo.ate, omitiu: rel.omitiuSemFrete, arquivo: nome, quando: quando })));
+    novaVersaoDados_();
+    registrarLog_('FRETE SOBRE VENDAS IMPORTADO', usuario, JSON.stringify({ arquivo: nome, pedidos: rel.pedidos.length, novos: r.resumo.novos, atualizados: r.resumo.atualizados, periodo: rel.periodo }));
+    return {
+      tipo: 'vendas', gravou: r.mudou, arquivo: nome, emitido: rel.emitido, pedidos: rel.pedidos.length, devolucoes: rel.devolucoes, repetidos: rel.repetidos,
+      novos: r.resumo.novos, atualizados: r.resumo.atualizados, iguais: r.resumo.iguais, periodo: rel.periodo, omitiuSemFrete: rel.omitiuSemFrete, avisos: rel.avisos
+    };
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+/** Dados do que há guardado de frete cobrado do cliente (para o cartão da tela). Aba inexistente = pronta:false. */
+function infoFreteVendas_(linhas) {
+  if (!linhas) return { pronta: false, pedidos: 0 };
+  if (!linhas.length) return { pronta: true, pedidos: 0 };
+  var datas = linhas.map(function (l) { return l.data; }).filter(String).sort();
+  var imp = linhas.map(function (l) { return l.importadoEm; }).filter(String).sort(function (a, b) { return chaveDataHora_(a) < chaveDataHora_(b) ? -1 : 1; });
+  var ult = linhas.filter(function (l) { return l.importadoEm === imp[imp.length - 1]; })[0];
+  return { pronta: true, pedidos: linhas.length, de: datas[0], ate: datas[datas.length - 1], ultimaImportacao: ult ? { quando: ult.importadoEm, usuario: ult.usuario, arquivo: ult.arquivo } : null };
+}
+
+function freteVendasParaCruzar_() {
+  if (!repoFreteVendasPronto_()) return { linhas: null, vendas: null };
+  var linhas = repoLerFreteVendas_(), cob = [];
+  try { cob = JSON.parse(propriedadeScript_('FRETE_VENDAS_COBERTURA') || '[]'); } catch (e) { cob = []; }
+  return { linhas: linhas, vendas: linhas.length ? indexarFreteVendas(linhas, cob) : null };
+}
+
+/**
+ * Análise dos motoboys a partir da base guardada: cada pedido contra a planilha de frete (atual) e cada manifesto, adicional contra frete.
+ * Sem datas, vale o fim da base (até CONFIG.LIMITES.diasMotoboy dias).
+ */
+function consultarMotoboy(de, ate) {
+  return api_('consultarMotoboy', function () {
+    exigirMotoboy_();
+    var todas = repoLerMotoboy_();
+    var fv = freteVendasParaCruzar_(), infoVendas = infoFreteVendas_(fv.linhas);
+    if (!todas.length) return { pronto: true, base: null, freteVendas: infoVendas };
+    var datas = todas.map(function (l) { return l.data; }).filter(String).sort(), min = datas[0], max = datas[datas.length - 1];
+    var importadas = todas.map(function (l) { return l.importadoEm; }).filter(String).sort(function (a, b) { return chaveDataHora_(a) < chaveDataHora_(b) ? -1 : 1; });
+    var ultima = todas.filter(function (l) { return l.importadoEm === importadas[importadas.length - 1]; })[0];
+    var numeros = {}; todas.forEach(function (l) { numeros[l.manifesto] = true; });
+    var base = { de: min, ate: max, manifestos: Object.keys(numeros).length, ultimaImportacao: ultima ? { quando: ultima.importadoEm, usuario: ultima.usuario, arquivo: ultima.arquivo } : null, limiteDias: CONFIG.LIMITES.diasMotoboy };
+    if (!isoValida(ate)) ate = max;
+    if (!isoValida(de)) de = somarDias(ate, -CONFIG.LIMITES.diasMotoboy) > min ? somarDias(ate, -CONFIG.LIMITES.diasMotoboy) : min;
+    if (ate < de) throw new Error('Período inválido: a data final é anterior à inicial.');
+    if (diasEntre(de, ate) > CONFIG.LIMITES.diasMotoboy) throw new Error('Período grande demais: escolha até ' + CONFIG.LIMITES.diasMotoboy + ' dias por vez.');
+    var rel = relatorioDeLinhasMotoboy(todas.filter(function (l) { return l.data >= de && l.data <= ate; }));
+    if (!rel.manifestos.length) return { pronto: true, base: base, vazio: true, periodo: { de: de, ate: ate }, freteVendas: infoVendas };
+
+    // Manifestos que a planilha de frete usa para os pedidos (podem ser outros que não os do Santri).
     var pedidos = {}, manifestos = rel.manifestos.map(function (m) { return m.manifesto; });
     rel.entregas.forEach(function (e) { pedidos[e.pedido] = true; });
     var leves = repoLerFretesLeves_();
     leves.forEach(function (x) { if (pedidos[chavePedido_(x.pedido)] && manifestos.indexOf(x.manifesto) < 0) manifestos.push(x.manifesto); });
-    var fretes = repoLerFretesDe_(leves, de, ate, manifestos);
-    var r = cruzarMotoboyComFrete(rel, fretes);
+    var datasM = rel.manifestos.map(function (m) { return m.data; }).sort();
+    var fretes = repoLerFretesDe_(leves, somarDias(datasM[0], -2), somarDias(datasM[datasM.length - 1], 2), manifestos);
+    var r = cruzarMotoboyComFrete(rel, fretes, fv.vendas);
     var sincs = repoLerSincronizacoes_(), ult = sincs[sincs.length - 1] || null;
-    r.pronto = true; r.vazio = false;
-    r.arquivo = String(arquivo.nome || '').slice(0, 150); r.emitido = rel.emitido; r.avisos = rel.avisos; r.outrosManifestos = rel.outrosManifestos; r.codigos = CONFIG.MOTOBOY.CODIGOS;
+    r.pronto = true; r.vazio = false; r.base = base; r.freteVendas = infoVendas; r.periodo = { de: de, ate: ate }; r.codigos = CONFIG.MOTOBOY.CODIGOS;
     r.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA'); r.baseFrete = leves.filter(function (f) { return f.situacao !== 'Removido'; }).length;
     r.origem = origemFrete_(sincs); r.ultimaMudanca = ult ? ult.quando : '';
-    r.tarifa = tarifaVigente(datas[datas.length - 1]);
+    r.tarifa = tarifaVigente(datasM[datasM.length - 1]);
     return r;
   });
 }

@@ -1,59 +1,201 @@
 <style>
-  .mb-cod { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-top: var(--e-2); }
-  .mb-cod .selo { white-space: normal; }
-  .mb-resumo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-5); align-items: center; justify-content: space-between; margin: var(--e-3) 0; font-size: var(--fs-sm); color: var(--texto-2); }
-  .mb-resumo b { color: var(--texto); font-weight: 600; }
-  .mb-chips { display: flex; flex-wrap: wrap; gap: var(--e-2); margin: var(--e-3) 0; }
-  .mb-chip { border: 1px solid var(--borda-forte); background: var(--superficie); color: var(--texto-2); border-radius: var(--r-pilula); padding: 4px 12px; font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
-  .mb-chip:hover { color: var(--texto); }
-  .mb-chip[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); color: #fff; }
-  .mb-caixa { overflow: auto; max-height: calc(100vh - 250px); min-height: 220px; border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); }
+  /* ── Análise de motoboy: sistema visual próprio, sobre os tokens do app ───────────────────────────── */
+  #viewMotoboy { max-width: 1320px; }
+  #viewMotoboy h1, #viewMotoboy h2 { letter-spacing: -0.01em; }
+  .mb-cab { display: flex; flex-wrap: wrap; gap: var(--e-4) var(--e-6); align-items: flex-end; justify-content: space-between; margin-bottom: var(--e-5); }
+  .mb-cab h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 650; }
+  .mb-cab p { margin: 4px 0 0; color: var(--texto-3); font-size: var(--fs-base); }
+  .mb-cod { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--e-2); }
+  .mb-cod span { font-size: var(--fs-xs); color: var(--texto-3); background: var(--superficie-afundada); border-radius: var(--r-pilula); padding: 2px 10px; font-variant-numeric: tabular-nums; }
+  .mb-acoes { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+  .mb-acoes .btn svg { width: 16px; height: 16px; flex: none; }
+
+  /* envio: andamento e resultado, em uma faixa discreta */
+  .mb-envio:empty, .mb-envio > :empty { display: none; }
+  .mb-envio { display: grid; gap: var(--e-2); margin-bottom: var(--e-4); }
+  .mb-faixa { display: flex; gap: var(--e-3); align-items: flex-start; border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); padding: var(--e-3) var(--e-4); font-size: var(--fs-sm); color: var(--texto-2); }
+  .mb-faixa strong { color: var(--texto); font-weight: 600; }
+  .mb-faixa ul { margin: 4px 0 0; padding-left: 1.1em; color: var(--texto-3); }
+  .mb-faixa .giro { flex: none; margin-top: 2px; }
+  .mb-faixa .fecha { margin-left: auto; border: 0; background: none; color: var(--texto-3); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
+  .mb-faixa.ok { border-color: #bfe3c9; background: var(--ok-fundo); }
+  .mb-faixa.erro { border-color: #f3c4bf; background: var(--erro-fundo); }
+  .mb-faixa.aviso { border-color: #f1d9a8; background: var(--aviso-fundo); }
+  .mb-vazio { border: 1.5px dashed var(--borda-forte); border-radius: var(--r-xl); background: var(--superficie); padding: var(--e-10) var(--e-6); text-align: center; cursor: pointer; display: grid; gap: var(--e-2); justify-items: center; }
+  .mb-vazio:hover, .mb-vazio:focus-visible, #viewMotoboy.arrastando .mb-vazio { border-color: var(--primaria); background: var(--primaria-suave); }
+  .mb-vazio > strong { font-size: var(--fs-lg); font-weight: 650; }
+  .mb-vazio > span { color: var(--texto-3); }
+  .mb-passos { text-align: left; margin: var(--e-4) 0 0; max-width: 560px; font-size: var(--fs-sm); color: var(--texto-2); padding-left: 1.3em; display: grid; gap: 6px; }
+  #viewMotoboy.arrastando .mb-contexto { outline: 2px dashed var(--primaria); outline-offset: 6px; border-radius: var(--r-sm); }
+
+  /* contexto: período e fontes */
+  .mb-contexto { display: flex; flex-wrap: wrap; gap: var(--e-3) var(--e-6); align-items: center; justify-content: space-between; padding-bottom: var(--e-4); margin-bottom: var(--e-5); border-bottom: 1px solid var(--borda); }
+  .mb-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--superficie-afundada); border-radius: 11px; }
+  .mb-seg button, .mb-seg summary { list-style: none; border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--texto-2); padding: 5px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  .mb-seg summary::-webkit-details-marker { display: none; }
+  .mb-seg button:hover, .mb-seg summary:hover { color: var(--texto); }
+  .mb-seg [aria-pressed="true"], .mb-seg details[open] > summary.on, .mb-seg summary.on { background: var(--superficie); color: var(--texto); font-weight: 600; box-shadow: var(--sombra-1); }
+  .mb-pers { position: relative; }
+  .mb-pop { position: absolute; z-index: 20; top: calc(100% + 8px); left: 0; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r-md); box-shadow: var(--sombra-2); padding: var(--e-4); display: flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; width: max-content; max-width: 90vw; }
+  .mb-pop input { width: 9.5em; font: inherit; font-size: var(--fs-sm); padding: 6px 8px; border: 1px solid var(--borda-forte); border-radius: var(--r-sm); background: var(--superficie); color: var(--texto); }
+  .mb-fontes { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-5); font-size: var(--fs-xs); color: var(--texto-3); }
+  .mb-fonte { display: inline-flex; align-items: center; gap: 6px; }
+  .pt { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--neutro); flex: none; }
+  .pt.ok { background: #1B7A3A; } .pt.aviso { background: #D98A00; } .pt.erro { background: #D03B3B; } .pt.info { background: #2a78d6; }
+
+  /* resumo executivo */
+  .mb-hero { border: 1px solid var(--borda); border-radius: var(--r-xl); background: var(--superficie); overflow: hidden; margin-bottom: var(--e-6); }
+  .mb-veredito { display: flex; gap: var(--e-3); align-items: flex-start; padding: var(--e-5) var(--e-6); }
+  .mb-veredito .pt { margin-top: 9px; width: 9px; height: 9px; }
+  .mb-veredito strong { display: block; font-size: var(--fs-lg); font-weight: 650; line-height: 1.3; }
+  .mb-veredito p { margin: 4px 0 0; color: var(--texto-2); font-size: var(--fs-sm); max-width: 78ch; }
+  .mb-veredito p b { color: var(--texto); font-weight: 600; }
+  .mb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--borda); }
+  .mb-kpi { padding: var(--e-5) var(--e-6); display: grid; gap: 4px; align-content: start; min-width: 0; }
+  .mb-kpi + .mb-kpi { border-left: 1px solid var(--borda); }
+  .mb-kpi .rot { font-size: var(--fs-xs); color: var(--texto-3); font-weight: 500; }
+  .mb-kpi .val { font-size: 28px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mb-kpi .val.erro { color: var(--erro); } .mb-kpi .val.aviso { color: var(--aviso); } .mb-kpi .val.ok { color: var(--texto); }
+  .mb-kpi .sub { font-size: var(--fs-xs); color: var(--texto-3); }
+  .mb-kpi .barra { height: 4px; border-radius: 2px; background: var(--neutro-fundo); overflow: hidden; margin-top: 6px; }
+  .mb-kpi .barra i { display: block; height: 100%; background: #2a78d6; border-radius: 2px; }
+
+  /* seções */
+  .mb-secao { margin-bottom: var(--e-8); }
+  .mb-secao-cab { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); align-items: baseline; justify-content: space-between; margin-bottom: var(--e-3); }
+  .mb-secao-cab h2 { margin: 0; font-size: var(--fs-md); font-weight: 650; }
+  .mb-secao-cab .meta { font-size: var(--fs-xs); color: var(--texto-3); }
+
+  /* pontos de atenção: lista, não cartões */
+  .mb-lista { border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--superficie); overflow: hidden; }
+  .mb-item { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 16px; gap: var(--e-3); align-items: center; width: 100%; text-align: left; font: inherit; color: var(--texto); background: none; border: 0; border-top: 1px solid var(--borda); padding: 12px var(--e-5); cursor: pointer; }
+  .mb-item:first-child { border-top: 0; }
+  .mb-item:hover, .mb-item:focus-visible { background: var(--superficie-2); }
+  .mb-item .tx { min-width: 0; }
+  .mb-item .tx b { display: block; font-weight: 600; font-size: var(--fs-sm); }
+  .mb-item .tx small { display: block; color: var(--texto-3); font-size: var(--fs-xs); margin-top: 1px; overflow-wrap: anywhere; }
+  .mb-item .n { font-weight: 650; font-variant-numeric: tabular-nums; font-size: var(--fs-base); text-align: right; }
+  .mb-item .go { color: var(--borda-forte); width: 16px; height: 16px; }
+  .mb-item:hover .go { color: var(--texto-3); }
+  .mb-mais { display: block; width: 100%; border: 0; border-top: 1px solid var(--borda); background: var(--superficie-2); font: inherit; font-size: var(--fs-sm); color: var(--texto-2); padding: 10px; cursor: pointer; }
+  .mb-mais:hover { color: var(--texto); }
+
+  /* gráficos */
+  .mb-graficos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--superficie); }
+  .mb-graficos figure { margin: 0; padding: var(--e-5); position: relative; min-width: 0; }
+  .mb-graficos figure + figure { border-left: 1px solid var(--borda); }
+  .mb-graficos figcaption { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); align-items: center; justify-content: space-between; margin-bottom: var(--e-3); }
+  .mb-graficos figcaption b { font-size: var(--fs-sm); font-weight: 600; }
+  .mb-leg { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-4); font-size: var(--fs-xs); color: var(--texto-2); }
+  .mb-leg span { display: inline-flex; align-items: center; gap: 6px; }
+  .mb-leg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .mb-graficos svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .mb-graficos svg text { font-family: var(--fonte); font-variant-numeric: tabular-nums; }
+  .mb-tip { position: absolute; z-index: 5; pointer-events: none; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r-sm); box-shadow: var(--sombra-2); padding: 8px 10px; font-size: var(--fs-xs); color: var(--texto-2); min-width: 170px; transform: translateX(-50%); }
+  .mb-tip b { display: block; color: var(--texto); font-weight: 600; margin-bottom: 4px; }
+  .mb-tip div { display: flex; justify-content: space-between; gap: var(--e-4); font-variant-numeric: tabular-nums; }
+  .mb-tip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+  .mb-tip .sep { border-top: 1px solid var(--borda); margin-top: 4px; padding-top: 4px; }
+  .mb-nota { margin: var(--e-2) 0 0; font-size: var(--fs-xs); color: var(--texto-3); }
+  .mb-tabmes { margin-top: var(--e-3); border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--superficie); }
+  .mb-tabmes > summary { cursor: pointer; padding: var(--e-3) var(--e-5); font-size: var(--fs-sm); font-weight: 500; color: var(--texto-2); }
+  .mb-tabmes .mb-mes { padding: 0 var(--e-4) var(--e-4); overflow-x: auto; }
+
+  /* detalhamento: abas, barra de filtros e tabela */
+  .mb-abas { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-5); border-bottom: 1px solid var(--borda); margin-bottom: var(--e-3); }
+  .mb-aba { border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--texto-3); padding: 10px 2px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .mb-aba:hover { color: var(--texto); }
+  .mb-aba[aria-selected="true"] { color: var(--texto); font-weight: 600; border-bottom-color: var(--primaria); }
+  .mb-aba small { color: var(--texto-3); font-weight: 400; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .mb-explica { margin: 0 0 var(--e-3); color: var(--texto-3); font-size: var(--fs-xs); max-width: 90ch; }
+  .mb-barra-tab { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-3); align-items: center; margin-bottom: var(--e-3); }
+  .mb-busca { position: relative; flex: 1 1 220px; max-width: 340px; }
+  .mb-busca svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--texto-3); }
+  .mb-busca input { width: 100%; font: inherit; font-size: var(--fs-sm); padding: 7px 10px 7px 32px; border: 1px solid var(--borda-forte); border-radius: var(--r-sm); background: var(--superficie); color: var(--texto); min-height: 36px; }
+  .mb-sel { font: inherit; font-size: var(--fs-sm); padding: 7px 28px 7px 10px; border: 1px solid var(--borda-forte); border-radius: var(--r-sm); background: var(--superficie); color: var(--texto); min-height: 36px; max-width: 100%; }
+  .mb-ativos { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .mb-ativo { display: inline-flex; align-items: center; gap: 6px; border: 0; font: inherit; font-size: var(--fs-xs); font-weight: 500; background: var(--primaria-suave); color: var(--primaria); border-radius: var(--r-pilula); padding: 4px 6px 4px 10px; cursor: pointer; }
+  .mb-ativo:hover { background: #e0e7f1; }
+  .mb-direita { margin-left: auto; display: inline-flex; align-items: center; gap: var(--e-3); font-size: var(--fs-xs); color: var(--texto-3); }
+  .mb-caixa { overflow: auto; max-height: 70vh; min-height: 160px; border: 1px solid var(--borda); border-radius: var(--r-lg); background: var(--superficie); }
   .mb-tab { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); }
-  .mb-tab thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie-2); border-bottom: 1px solid var(--borda-forte); padding: 0; text-align: left; white-space: nowrap; }
-  .mb-tab thead th button { border: 0; background: none; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; padding: 11px 10px; width: 100%; text-align: inherit; }
+  .mb-tab thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie); border-bottom: 1px solid var(--borda); padding: 0; text-align: left; white-space: nowrap; }
+  .mb-tab thead th button { border: 0; background: none; font: inherit; font-size: 11px; font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; padding: 11px 14px; width: 100%; text-align: inherit; }
   .mb-tab thead th button:hover { color: var(--texto); }
   .mb-tab thead th.dir { text-align: right; }
-  .mb-tab thead th .seta { color: var(--primaria); font-size: 11px; }
-  .mb-tab td { padding: 6px 10px; border-top: 1px solid var(--borda); vertical-align: top; }
+  .mb-tab thead th .seta { color: var(--primaria); font-size: 10px; }
+  .mb-tab td { padding: 10px 14px; border-top: 1px solid var(--borda); vertical-align: top; }
+  .mb-tab tbody tr:first-child td { border-top: 0; }
   .mb-tab tbody tr:hover td { background: var(--superficie-2); }
   .mb-tab td.dir { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mb-tab td.nw { white-space: nowrap; }
   .mb-tab td.fraco { color: var(--texto-3); }
-  .mb-tab td.sub small { display: block; color: var(--texto-3); font-size: var(--fs-xs); }
-  .mb-tab tr.sem td:first-child { box-shadow: inset 3px 0 0 var(--erro); }
-  .mb-tab tr.outro td:first-child { box-shadow: inset 3px 0 0 var(--aviso); }
+  .mb-tab td.sub small { display: block; color: var(--texto-3); font-size: var(--fs-xs); margin-top: 1px; }
   .mb-tab tr.clicavel { cursor: pointer; }
   .mb-tab tr.clicavel:focus-visible td { background: var(--primaria-suave); }
-  .mb-det { display: grid; gap: var(--e-4); }
-  .mb-det h3 { margin: 0 0 var(--e-2); font-size: var(--fs-sm); color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; }
+  .mb-tab tfoot td { font-weight: 600; border-top: 1px solid var(--borda-forte); }
+  .mb-est { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-size: var(--fs-sm); }
+  .mb-est i { width: 7px; height: 7px; border-radius: 50%; background: var(--neutro); flex: none; }
+  .mb-est.ok i { background: #1B7A3A; } .mb-est.aviso i { background: #D98A00; } .mb-est.erro i { background: #D03B3B; } .mb-est.info i { background: #2a78d6; }
+  .mb-pos { color: var(--erro); font-weight: 600; } .mb-neg { color: var(--aviso); font-weight: 600; }
+
+  /* painel de detalhe */
+  .mb-det { display: grid; gap: var(--e-5); }
+  .mb-det h3 { margin: 0 0 var(--e-2); font-size: var(--fs-xs); color: var(--texto-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
   .mb-det dl { display: grid; grid-template-columns: minmax(110px, 36%) 1fr; gap: 6px var(--e-3); margin: 0; font-size: var(--fs-sm); }
   .mb-det dt { color: var(--texto-3); }
   .mb-det dd { margin: 0; overflow-wrap: anywhere; }
-  #viewMotoboy.larga { max-width: none; }
+  .mb-conta { display: grid; grid-template-columns: 1fr auto; gap: 6px var(--e-4); font-size: var(--fs-sm); padding: var(--e-4); border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie-2); }
+  .mb-conta .tot { font-weight: 650; border-top: 1px solid var(--borda-forte); padding-top: 6px; }
+  .mb-conta span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 1000px) {
+    .mb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mb-kpi:nth-child(3) { border-left: 0; }
+    .mb-kpi:nth-child(n+3) { border-top: 1px solid var(--borda); }
+    .mb-graficos { grid-template-columns: minmax(0, 1fr); }
+    .mb-graficos figure + figure { border-left: 0; border-top: 1px solid var(--borda); }
+  }
+  @media (max-width: 640px) {
+    .mb-cab h1 { font-size: 22px; }
+    .mb-veredito, .mb-kpi { padding: var(--e-4); }
+    .mb-kpi .val { font-size: 22px; }
+    .mb-item { padding: 12px var(--e-4); }
+    .mb-direita { margin-left: 0; width: 100%; justify-content: space-between; }
+    .mb-acoes { width: 100%; } .mb-acoes .btn { flex: 1; justify-content: center; }
+  }
 </style>
 <script>
 (function () {
   'use strict';
   var $ = SR.$, h = SR.h, limpar = SR.limpar;
   var LIMITE_BYTES = 15 * 1024 * 1024;
-  var st = { dados: null, visao: 'entregas', chip: 'todas', busca: '', ordem: null, limite: 300, arquivo: null };
+  var st = { dados: null, visao: 'manifestos', chip: 'todas', busca: '', ordem: null, limite: 300, arquivo: null, preset: 'tudo', de: '', ate: '', grafico: 'pagocobrado', verTodos: false, pontos: [] };
+  // Cores dos gráficos: slots 1 e 2 do palette de referência (validados: lightness, croma, separação para daltônicos) e o crítico dos estados.
+  var COR1 = '#2a78d6', COR2 = '#eb6834', COR_CRITICA = '#d03b3b';
 
   function dataTxt(iso) { return iso ? SR.dataBr(iso).slice(0, 5) : '—'; }
   function num(n, casas) { return n === null || n === undefined || n === '' ? '—' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas === undefined ? 2 : casas }); }
   function localTxt(e) { return [e.bairro, e.cidade && e.cidade !== 'BRASILIA' ? e.cidade : ''].filter(String).join(' · ') || e.cidade || '—'; }
   function enderecoTxt(e) { return [e.logradouro, e.numero, e.complemento].filter(String).join(', '); }
+  function arredondar(n) { return Math.round(n * 100) / 100; }
+  function sinal(v) { return (v > 0 ? '+ ' : v < 0 ? '− ' : '') + SR.moeda(Math.abs(v)); }
+  /** Estado = ponto colorido + texto (a cor nunca vai sozinha). */
+  function estado(nivel, texto, titulo) { return h('span', { class: 'mb-est ' + (nivel === 'neutro' ? '' : nivel || ''), title: titulo || null }, [h('i'), texto]); }
   var NIVEL_STATUS = { COM_FRETE: 'ok', OUTRO_MANIFESTO: 'aviso', SEM_FRETE: 'erro' };
   var AJUDA_STATUS = {
     COM_FRETE: 'O pedido está na planilha de frete, no mesmo manifesto do Santri.',
     OUTRO_MANIFESTO: 'O pedido está na planilha de frete, mas lançado em outro manifesto (o número está no detalhe).',
     SEM_FRETE: 'O pedido não está na planilha de frete: o frete desta entrega não foi lançado.'
   };
+  var SETA = '<svg class="go" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function svgHtml(marcacao) { var c = document.createElement('span'); c.innerHTML = marcacao; return c.firstChild; }
 
-  function indicador(rotulo, valor, detalhe, classe) { return h('div', { class: 'indicador ' + (classe || '') }, [h('span', {}, rotulo), h('strong', {}, valor), detalhe ? h('small', {}, detalhe) : null]); }
   function linkLinha(linha) {
     var o = st.dados && st.dados.origem;
     return o && linha ? h('a', { href: o.url + '&range=A' + linha, target: '_blank', rel: 'noopener', title: 'Abrir esta linha na planilha de frete' }, 'linha ' + linha) : (linha ? 'linha ' + linha : '—');
   }
+  function difCel(d, cls) { return h('td', { class: 'dir' + (cls ? ' ' + cls : '') }, d === null || d === undefined ? '—' : sinal(d)); }
 
   // ── colunas de cada visão ──────────────────────────────────────────────────
   var COLUNAS = {
@@ -66,13 +208,15 @@
       { id: 'rota', nome: 'Rota', v: function (r) { return r.rota; }, t: function (r) { return r.rota || '—'; }, cls: 'nw' },
       { id: 'peso', nome: 'Peso (kg)', v: function (r) { return r.peso; }, t: function (r) { return num(r.peso, 2); }, cls: 'dir', num: true },
       { enx: true, id: 'status', nome: 'Frete lançado?', v: function (r) { return r.rotuloStatus; }, tn: function (r) {
-        var c = h('td', { class: 'sub' }, [h('span', { class: 'selo ' + NIVEL_STATUS[r.status], title: AJUDA_STATUS[r.status] }, r.rotuloStatus)]);
+        var c = h('td', { class: 'sub' }, [estado(NIVEL_STATUS[r.status], r.rotuloStatus, AJUDA_STATUS[r.status])]);
         if (r.status === 'OUTRO_MANIFESTO') c.appendChild(h('small', {}, 'manifesto ' + r.manifestosFrete.join(', ')));
         else if (r.repetido) c.appendChild(h('small', {}, 'pedido repetido na planilha'));
         return c; } },
       { enx: true, id: 'custo', nome: 'Frete do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { enx: true, vendas: true, id: 'cobrado', nome: 'Cobrado do cliente', v: function (r) { return r.freteCobrado; }, tn: function (r) { return h('td', { class: 'dir nw', title: DICA_COBRANCA[r.cobranca] || '' }, r.cobranca === 'COBRADO' ? SR.moeda(r.freteCobrado) : r.cobranca === 'NAO_COBRADO' ? h('span', { class: 'fraco', style: 'color: var(--texto-3)' }, 'não cobrado') : '—'); }, num: true },
+      { vendas: true, id: 'margem', nome: 'Margem (cobrado − pago)', v: function (r) { return r.margem; }, t: function (r) { return r.margem === null ? '—' : sinal(r.margem); }, cls: 'dir', num: true },
       { id: 'tipo', nome: 'Tipo', v: function (r) { return r.tipo; }, t: function (r) { return r.tipo || '—'; }, cls: 'nw' },
-      { id: 'tarifa', nome: 'Tarifa', v: function (r) { return r.rotuloTarifa; }, tn: function (r) { return h('td', { class: 'nw' }, r.rotuloTarifa ? h('span', { class: 'selo ' + (r.nivelTarifa === 'erro' ? 'erro' : r.nivelTarifa === 'aviso' ? 'aviso' : r.nivelTarifa === 'ok' ? 'ok' : 'neutro') }, r.rotuloTarifa) : '—'); } },
+      { id: 'tarifa', nome: 'Tarifa', v: function (r) { return r.rotuloTarifa; }, tn: function (r) { return h('td', { class: 'nw' }, r.rotuloTarifa ? estado(r.nivelTarifa === 'erro' ? 'erro' : r.nivelTarifa === 'aviso' ? 'aviso' : r.nivelTarifa === 'ok' ? 'ok' : 'neutro', r.rotuloTarifa) : '—'); } },
       { id: 'motorista', nome: 'Motorista no Santri', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista; }, cls: 'fraco' },
       { id: 'linha', nome: 'Planilha', v: function (r) { return r.linhaOrigem; }, tn: function (r) { return h('td', { class: 'nw' }, linkLinha(r.linhaOrigem)); }, num: true }
     ],
@@ -89,19 +233,16 @@
     manifestos: [
       { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
       { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
-      { id: 'motorista', nome: 'Motorista', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista + ' (' + r.codMotorista + ')'; } },
-      { id: 'entregasSantri', nome: 'Entregas', v: function (r) { return r.entregasSantri; }, tn: function (r) { return h('td', { class: 'dir sub' }, [String(r.entregasSantri), h('small', {}, r.comFrete + ' com frete' + (r.semFrete + r.outroManifesto ? ' · ' + (r.semFrete + r.outroManifesto) + ' sem' : ''))]); }, num: true },
-      { id: 'frete', nome: 'Frete dos pedidos (planilha)', v: function (r) { return r.naPlanilha ? r.tabela : null; }, t: function (r) { return r.naPlanilha ? SR.moeda(r.tabela) : '—'; }, cls: 'dir', num: true },
-      { id: 'adicionalManual', nome: 'Adicional manual (Santri)', v: function (r) { return r.adicionalManual; }, t: function (r) { return r.adicionalManual === null ? '—' : SR.moeda(r.adicionalManual); }, cls: 'dir', num: true },
-      { id: 'diferenca', nome: 'Adicional − frete', v: function (r) { return r.diferencaAdicional; }, tn: function (r) {
-        var d = r.diferencaAdicional, cor = r.comparativo === 'PAGO_A_MAIS' ? 'var(--erro)' : r.comparativo === 'PAGO_A_MENOS' ? 'var(--aviso)' : '';
-        return h('td', { class: 'dir', style: cor ? 'color: ' + cor + '; font-weight: 600' : '' }, d === null ? '—' : (d > 0 ? '+ ' : d < 0 ? '− ' : '') + SR.moeda(Math.abs(d))); }, num: true },
-      { id: 'veredito', nome: 'Resultado', v: function (r) { return r.rotuloComparativo; }, tn: function (r) { return h('td', { class: 'nw' }, h('span', { class: 'selo ' + (r.nivelComparativo === 'neutro' ? 'neutro' : r.nivelComparativo), title: AJUDA_COMP[r.comparativo] }, r.rotuloComparativo)); } },
+      { id: 'motorista', nome: 'Motorista', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista + ' (' + r.codMotorista + ')'; }, cls: 'nw' },
+      { id: 'entregasSantri', nome: 'Pedidos', v: function (r) { return r.entregasSantri; }, tn: function (r) { return h('td', { class: 'dir sub' }, [String(r.entregasSantri), h('small', {}, r.comFrete + ' com frete' + (r.semFrete + r.outroManifesto ? ' · ' + (r.semFrete + r.outroManifesto) + ' sem' : ''))]); }, num: true },
+      { id: 'frete', nome: 'Frete dos pedidos', v: function (r) { return r.naPlanilha ? r.tabela : null; }, t: function (r) { return r.naPlanilha ? SR.moeda(r.tabela) : '—'; }, cls: 'dir', num: true },
+      { id: 'adicionalManual', nome: 'Adicional (Santri)', v: function (r) { return r.adicionalManual; }, t: function (r) { return r.adicionalManual === null ? '—' : SR.moeda(r.adicionalManual); }, cls: 'dir', num: true },
+      { id: 'diferenca', nome: 'Adicional − frete', v: function (r) { return r.diferencaAdicional === null ? null : Math.abs(r.diferencaAdicional); }, tn: function (r) {
+        return difCel(r.diferencaAdicional, r.comparativo === 'PAGO_A_MAIS' ? 'mb-pos' : r.comparativo === 'PAGO_A_MENOS' ? 'mb-neg' : ''); }, num: true },
+      { id: 'veredito', nome: 'Resultado', v: function (r) { return r.rotuloComparativo; }, tn: function (r) { return h('td', { class: 'nw' }, estado(r.nivelComparativo, r.rotuloComparativo, AJUDA_COMP[r.comparativo])); } },
       { id: 'valorPago', nome: 'Valor pago (planilha)', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
-      { id: 'pagoSantri', nome: 'Pago − Adicional', v: function (r) { return r.diferencaSantri; }, tn: function (r) {
-        var d = r.diferencaSantri, f = d !== null && Math.abs(d) > 0.01;
-        return h('td', { class: 'dir', style: f ? 'color: var(--erro); font-weight: 600' : '' }, d === null ? '—' : (d > 0 ? '+ ' : d < 0 ? '− ' : '') + SR.moeda(Math.abs(d))); }, num: true },
-      { id: 'status', nome: 'Status no Santri', v: function (r) { return r.status; }, t: function (r) { return r.status || '—'; }, cls: 'fraco' }
+      { id: 'pagoSantri', nome: 'Pago − adicional', v: function (r) { return r.diferencaSantri; }, tn: function (r) { return difCel(r.diferencaSantri, r.diferencaSantri !== null && Math.abs(r.diferencaSantri) > 0.01 ? 'mb-pos' : ''); }, num: true },
+      { fora: true, id: 'status', nome: 'Status no Santri', v: function (r) { return r.status; }, t: function (r) { return r.status || '—'; }, cls: 'fraco' }
     ],
     soNaPlanilha: [
       { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
@@ -117,43 +258,51 @@
   };
   var AJUDA_COMP = {
     CONFERE: 'O Adicional manual do Santri é igual ao frete lançado nos pedidos da planilha.',
-    ARREDONDAMENTO: 'Diferença de poucos reais, dentro da folga de arredondamento da auditoria de frete.',
+    ARREDONDAMENTO: 'Diferença de até R$ 1, só arredondamento.',
     PAGO_A_MAIS: 'O Adicional manual do Santri é maior que o frete dos pedidos na planilha: pagou-se mais do que os pedidos justificam.',
     PAGO_A_MENOS: 'O Adicional manual do Santri é menor que o frete dos pedidos na planilha: pagou-se menos do que os pedidos indicam.',
     SEM_ADICIONAL: 'O Santri não tem Adicional manual neste manifesto (talvez ainda não baixado), mas há frete lançado na planilha.',
     SEM_FRETE: 'Há Adicional manual no Santri, mas nenhum pedido deste manifesto está na planilha de frete.',
     SEM_DADOS: 'Sem Adicional manual no Santri e sem frete na planilha.'
   };
-  var CHIPS_MANIFESTOS = [
-    ['todas', 'Todos', function () { return true; }],
-    ['mais', 'Pago a mais', function (r) { return r.comparativo === 'PAGO_A_MAIS'; }],
-    ['menos', 'Pago a menos', function (r) { return r.comparativo === 'PAGO_A_MENOS'; }],
-    ['confere', 'Confere', function (r) { return r.comparativo === 'CONFERE' || r.comparativo === 'ARREDONDAMENTO'; }],
-    ['semadic', 'Sem adicional', function (r) { return r.comparativo === 'SEM_ADICIONAL'; }],
-    ['semfrete', 'Sem frete na planilha', function (r) { return r.comparativo === 'SEM_FRETE' || r.comparativo === 'SEM_DADOS'; }]
-  ];
-  function chipsDaVisao() { return st.visao === 'entregas' ? CHIPS_ENTREGAS : st.visao === 'manifestos' ? CHIPS_MANIFESTOS : null; }
+  var DICA_COBRANCA = {
+    COBRADO: 'Frete cobrado do cliente na venda (Relação de fretes sobre vendas).',
+    NAO_COBRADO: 'O pedido não teve frete cobrado do cliente: está com frete zero ou fora do relatório exportado com "Omitir pedidos sem frete".',
+    SEM_DADO: 'O pedido não está no relatório de fretes e o período dele não garante que não houve frete cobrado.',
+    SEM_BASE: ''
+  };
   var CHIPS_ENTREGAS = [
-    ['todas', 'Todas', function () { return true; }],
-    ['sem', 'Sem frete', function (r) { return r.status === 'SEM_FRETE'; }],
-    ['outro', 'Em outro manifesto', function (r) { return r.status === 'OUTRO_MANIFESTO'; }],
-    ['com', 'Com frete', function (r) { return r.status === 'COM_FRETE'; }],
+    ['todas', 'Todos os pedidos', function () { return true; }],
+    ['sem', 'Sem frete na planilha', function (r) { return r.status === 'SEM_FRETE'; }],
+    ['outro', 'Frete em outro manifesto', function (r) { return r.status === 'OUTRO_MANIFESTO'; }],
+    ['com', 'Com frete lançado', function (r) { return r.status === 'COM_FRETE'; }],
     ['retorno', 'Com retorno', function (r) { return r.temRetorno; }],
     ['abaixo', 'Abaixo do mínimo (R$ 55)', function (r) { return r.situacaoTarifa === 'MOTOBOY_ABAIXO_DO_MINIMO'; }],
     ['nao-moto', 'Planilha não marca MOTOBOY', function (r) { return r.status !== 'SEM_FRETE' && !r.motoboyNaPlanilha; }]
   ];
+  var CHIPS_VENDAS = [
+    ['pagosemcobrar', 'Pago sem frete cobrado', function (r) { return r.cobranca === 'NAO_COBRADO' && r.fretePago !== null && r.fretePago > 0.005; }],
+    ['pagoacima', 'Pago acima do cobrado', function (r) { return r.cobranca === 'COBRADO' && r.margem !== null && r.margem < -0.005; }],
+    ['cobradosemfrete', 'Cobrado e sem frete lançado', function (r) { return r.cobranca === 'COBRADO' && r.status === 'SEM_FRETE'; }]
+  ];
+  var CHIPS_MANIFESTOS = [
+    ['todas', 'Todos os manifestos', function () { return true; }],
+    ['mais', 'Pago a mais', function (r) { return r.comparativo === 'PAGO_A_MAIS'; }],
+    ['menos', 'Pago a menos', function (r) { return r.comparativo === 'PAGO_A_MENOS'; }],
+    ['confere', 'Confere', function (r) { return r.comparativo === 'CONFERE' || r.comparativo === 'ARREDONDAMENTO'; }],
+    ['pagodif', 'Valor pago ≠ adicional', function (r) { return r.diferencaSantri !== null && Math.abs(r.diferencaSantri) > 0.01; }],
+    ['semadic', 'Sem adicional no Santri', function (r) { return r.comparativo === 'SEM_ADICIONAL'; }],
+    ['semfrete', 'Sem frete na planilha', function (r) { return r.comparativo === 'SEM_FRETE' || r.comparativo === 'SEM_DADOS'; }]
+  ];
+  function filtrosDaVisao() { return st.visao === 'entregas' ? (st.dados && st.dados.resumo.vendasBase ? CHIPS_ENTREGAS.concat(CHIPS_VENDAS) : CHIPS_ENTREGAS) : st.visao === 'manifestos' ? CHIPS_MANIFESTOS : null; }
+  function baseDaVisao() { return st.visao === 'entregas' ? st.dados.entregas : st.visao === 'locais' ? st.dados.locais : st.visao === 'manifestos' ? st.dados.manifestos : st.dados.soNaPlanilha; }
 
-  function textoBusca(r) { return normalizar_(Object.keys(r).map(function (k) { var v = r[k]; return typeof v === 'object' ? '' : String(v == null ? '' : v); }).join(' ')); }
-  function normalizar_(s) { return SR.normalizar(s); }
+  function textoBusca(r) { return SR.normalizar(Object.keys(r).map(function (k) { var v = r[k]; return typeof v === 'object' ? '' : String(v == null ? '' : v); }).join(' ')); }
 
   function linhasVisiveis() {
-    var base = st.visao === 'entregas' ? st.dados.entregas : st.visao === 'locais' ? st.dados.locais : st.visao === 'manifestos' ? st.dados.manifestos : st.dados.soNaPlanilha;
-    var lista = base;
-    if (chipsDaVisao() && st.chip !== 'todas') {
-      var f = chipsDaVisao().filter(function (c) { return c[0] === st.chip; })[0][2];
-      lista = lista.filter(f);
-    }
-    var q = normalizar_(st.busca);
+    var lista = baseDaVisao(), fs = filtrosDaVisao();
+    if (fs && st.chip !== 'todas') { var f = fs.filter(function (c) { return c[0] === st.chip; })[0]; if (f) lista = lista.filter(f[2]); }
+    var q = SR.normalizar(st.busca);
     if (q) lista = lista.filter(function (r) { return textoBusca(r).indexOf(q) >= 0; });
     if (st.ordem) {
       var col = COLUNAS[st.visao].filter(function (c) { return c.id === st.ordem.id; })[0], dir = st.ordem.dir;
@@ -166,127 +315,303 @@
     }
     return lista;
   }
+  function colunasVisiveis() { return COLUNAS[st.visao].filter(function (c) { return (st.visao === 'entregas' ? c.enx : !c.fora) && (!c.vendas || st.dados.resumo.vendasBase); }); }
 
   function desenharTabela() {
-    var alvo = limpar($('mbTabela')), lista = linhasVisiveis(), cols = COLUNAS[st.visao].filter(function (c) { return st.visao !== 'entregas' || c.enx; });
+    var alvo = limpar($('mbTabela')), lista = linhasVisiveis(), cols = colunasVisiveis();
     var cab = h('tr', {}, cols.map(function (c) {
       var ord = st.ordem && st.ordem.id === c.id;
       return h('th', { class: c.cls === 'dir' ? 'dir' : '', 'aria-sort': ord ? (st.ordem.dir > 0 ? 'ascending' : 'descending') : 'none' }, h('button', { type: 'button', onclick: function () {
         st.ordem = ord && st.ordem.dir < 0 ? null : { id: c.id, dir: ord ? -1 : 1 }; desenharTabela();
       } }, [c.nome, ord ? h('span', { class: 'seta' }, st.ordem.dir > 0 ? ' ▲' : ' ▼') : null]));
     }));
-    var visiveis = lista.slice(0, st.limite);
-    var corpo = h('tbody', {}, visiveis.map(function (r) {
-      var abre = st.visao === 'entregas' ? function () { detalhe(r); } : null;
-      return h('tr', { class: st.visao === 'entregas' ? (r.status === 'SEM_FRETE' ? 'sem' : r.status === 'OUTRO_MANIFESTO' ? 'outro' : '') + ' clicavel' : '', tabindex: abre ? '0' : null, role: abre ? 'button' : null, 'aria-label': abre ? 'Ver detalhes do pedido ' + r.pedido : null,
+    var corpo = h('tbody', {}, lista.slice(0, st.limite).map(function (r) {
+      var abre = st.visao === 'entregas' ? function () { detalhe(r); } : st.visao === 'manifestos' ? function () { detalheManifesto(r); } : null;
+      return h('tr', { class: abre ? 'clicavel' : '', tabindex: abre ? '0' : null, role: abre ? 'button' : null, 'aria-label': abre ? 'Ver detalhes do ' + (st.visao === 'entregas' ? 'pedido ' + r.pedido : 'manifesto ' + r.manifesto) : null,
         onclick: abre, onkeydown: abre ? function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abre(); } } : null }, cols.map(function (c) {
-        if (c.tn) return c.tn(r);
-        return h('td', { class: c.cls || '' }, c.t(r));
+        return c.tn ? c.tn(r) : h('td', { class: c.cls || '' }, c.t(r));
       }));
     }));
-    if (!lista.length) { alvo.appendChild(SR.msg('info', 'Nada para mostrar com este filtro.')); }
+    if (!lista.length) alvo.appendChild(SR.msg('info', 'Nada para mostrar com este filtro.'));
     else alvo.appendChild(h('div', { class: 'mb-caixa' }, h('table', { class: 'mb-tab' }, [h('thead', {}, cab), corpo])));
-    if (lista.length > st.limite) alvo.appendChild(h('p', { class: 'hist-meta', style: 'margin-top: var(--e-3)' }, ['Mostrando ' + st.limite + ' de ' + SR.inteiro(lista.length) + '. ',
+    if (lista.length > st.limite) alvo.appendChild(h('p', { class: 'mb-nota' }, ['Mostrando ' + st.limite + ' de ' + SR.inteiro(lista.length) + '. ',
       h('button', { type: 'button', class: 'link', onclick: function () { st.limite += 300; desenharTabela(); } }, 'Mostrar mais 300'), ' · ',
       h('button', { type: 'button', class: 'link', onclick: function () { st.limite = lista.length; desenharTabela(); } }, 'Mostrar todos')]));
     $('mbContagem').textContent = SR.inteiro(lista.length) + (lista.length === 1 ? ' linha' : ' linhas');
+    desenharAtivos();
   }
 
-  function desenharChips() {
-    var alvo = limpar($('mbChips'));
-    if (!chipsDaVisao()) return;
-    chipsDaVisao().forEach(function (c) {
-      var n = (st.visao === 'entregas' ? st.dados.entregas : st.dados.manifestos).filter(c[2]).length;
-      alvo.appendChild(h('button', { type: 'button', class: 'mb-chip', 'aria-pressed': String(st.chip === c[0]), onclick: function () { st.chip = c[0]; st.limite = 300; desenharChips(); desenharTabela(); } }, c[1] + ' · ' + SR.inteiro(n)));
-    });
+  /** Filtro: lista suspensa (compacta) + etiquetas dos filtros ativos, cada uma removível. */
+  function desenharFiltro() {
+    var alvo = limpar($('mbSelWrap')), fs = filtrosDaVisao();
+    if (!fs) return;
+    var sel = h('select', { class: 'mb-sel', 'aria-label': 'Filtrar a lista' }, fs.map(function (c) {
+      return h('option', { value: c[0], selected: st.chip === c[0] ? true : null }, c[1] + ' · ' + SR.inteiro(baseDaVisao().filter(c[2]).length));
+    }));
+    sel.addEventListener('change', function () { st.chip = sel.value; st.limite = 300; desenharTabela(); });
+    alvo.appendChild(sel);
+  }
+  function desenharAtivos() {
+    var alvo = limpar($('mbAtivos')), fs = filtrosDaVisao();
+    var x = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+    if (fs && st.chip !== 'todas') {
+      var f = fs.filter(function (c) { return c[0] === st.chip; })[0];
+      if (f) alvo.appendChild(h('button', { type: 'button', class: 'mb-ativo', title: 'Remover o filtro', onclick: function () { st.chip = 'todas'; desenharFiltro(); desenharTabela(); } }, [f[1], svgHtml(x)]));
+    }
+    if (st.busca) alvo.appendChild(h('button', { type: 'button', class: 'mb-ativo', title: 'Limpar a busca', onclick: function () { st.busca = ''; $('mbBusca').value = ''; desenharTabela(); } }, ['Busca: ' + st.busca, svgHtml(x)]));
   }
 
-  var TITULO_VISAO = { entregas: 'Pedidos', locais: 'Por local', manifestos: 'Comparativo por manifesto', soNaPlanilha: 'Só na planilha' };
+  var TITULO_VISAO = { manifestos: 'Comparativo por manifesto', entregas: 'Pedidos', locais: 'Por local', soNaPlanilha: 'Só na planilha' };
   var EXPLICA_VISAO = {
-    entregas: 'Uma linha por pedido de cada manifesto dos motoboys (o Santri divide um pedido em partes, uma por local de estoque; aqui elas ficam juntas no detalhe). A coluna "Frete lançado?" diz se o pedido está na planilha de frete.',
-    locais: 'As entregas agrupadas por bairro e cidade, com quantas têm frete lançado e o custo lançado.',
-    manifestos: 'Compara, por manifesto, o frete lançado nos pedidos da planilha com o Adicional manual do Santri. Adicional − frete positivo = pago a mais; negativo = pago a menos. À direita, o Valor pago da planilha contra o Adicional.',
-    soNaPlanilha: 'Pedidos que estão na planilha de frete como motoboy (ou em manifesto de motoboy) mas não aparecem nas entregas do Santri do arquivo. Pode ser pedido de manifesto que ficou fora do arquivo.'
+    manifestos: 'Compara, por manifesto, o frete lançado nos pedidos da planilha com o Adicional manual do Santri. Adicional − frete positivo = pago a mais; negativo = pago a menos. Clique numa linha para ver a conta.',
+    entregas: 'Uma linha por pedido de cada manifesto (o Santri divide um pedido em partes, uma por local de estoque; elas ficam juntas no detalhe). Clique numa linha para ver o pedido completo.',
+    locais: 'Os pedidos agrupados por bairro e cidade, com quantos têm frete lançado e o custo lançado.',
+    soNaPlanilha: 'Pedidos que estão na planilha de frete como motoboy (ou em manifesto de motoboy) mas não aparecem nas entregas do Santri. Pode ser pedido de manifesto que ficou fora da base.'
   };
-
-  function desenharVisoes() {
+  function desenharAbas() {
     var d = st.dados, alvo = limpar($('mbVisoes'));
-    ['entregas', 'locais', 'manifestos', 'soNaPlanilha'].forEach(function (k) {
+    ['manifestos', 'entregas', 'locais', 'soNaPlanilha'].forEach(function (k) {
       var n = k === 'entregas' ? d.entregas.length : k === 'locais' ? d.locais.length : k === 'manifestos' ? d.manifestos.length : d.soNaPlanilha.length;
-      alvo.appendChild(h('button', { type: 'button', class: 'modo', 'aria-pressed': String(st.visao === k), onclick: function () {
-        st.visao = k; st.chip = 'todas'; st.ordem = null; st.limite = 300; desenharVisoes(); desenharChips(); desenharTabela(); $('mbExplica').textContent = EXPLICA_VISAO[k];
-      } }, TITULO_VISAO[k] + ' · ' + SR.inteiro(n)));
+      alvo.appendChild(h('button', { type: 'button', class: 'mb-aba', role: 'tab', 'aria-selected': String(st.visao === k), onclick: function () {
+        st.visao = k; st.chip = 'todas'; st.ordem = k === 'manifestos' ? { id: 'diferenca', dir: -1 } : null; st.limite = 300; desenharDetalhamento();
+      } }, [TITULO_VISAO[k], h('small', {}, SR.inteiro(n))]));
     });
     $('mbExplica').textContent = EXPLICA_VISAO[st.visao];
   }
+  function desenharDetalhamento() { desenharAbas(); desenharFiltro(); desenharTabela(); }
 
-  function desenharResumo() {
-    var d = st.dados, r = d.resumo, alvo = limpar($('mbIndicadores'));
-    var pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0;
-    alvo.appendChild(indicador('Pedidos dos motoboys', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.inteiro(r.linhasSantri) + ' linhas no Santri · ' + SR.plural(r.locais, 'local', 'locais')));
-    alvo.appendChild(indicador('Com frete lançado', SR.inteiro(r.comFrete), pct + '% das entregas', r.comFrete === r.entregas ? 'ok' : ''));
-    alvo.appendChild(indicador('Sem frete na planilha', SR.inteiro(r.semFrete), r.semFrete ? 'pedidos para lançar' : 'nenhum', r.semFrete ? 'erro' : 'ok'));
-    alvo.appendChild(indicador('Frete em outro manifesto', SR.inteiro(r.outroManifesto), r.outroManifesto ? 'confira o número do manifesto' : 'nenhum', r.outroManifesto ? 'aviso' : 'ok'));
-    alvo.appendChild(indicador('Só na planilha', SR.inteiro(r.soNaPlanilha), 'sem entrega no Santri', r.soNaPlanilha ? 'aviso' : 'ok'));
-    alvo.appendChild(indicador('Custo lançado nos pedidos', SR.moeda(r.custoLancado), 'soma do "Custo por" dos pedidos com frete'));
-    alvo.appendChild(indicador('Frete pago (planilha)', SR.moeda(r.valorPago), r.manifestosSemPlanilha ? r.manifestosSemPlanilha + ' manifesto(s) sem nada na planilha' : 'todos os manifestos estão na planilha', r.manifestosSemPlanilha ? 'aviso' : ''));
-    alvo.appendChild(indicador('Pago a mais', SR.moeda(r.aMais), SR.plural(r.qtdAMais, 'manifesto', 'manifestos') + ' com adicional acima do frete', r.qtdAMais ? 'erro' : 'ok'));
-    alvo.appendChild(indicador('Pago a menos', SR.moeda(Math.abs(r.aMenos)), SR.plural(r.qtdAMenos, 'manifesto', 'manifestos') + ' com adicional abaixo do frete', r.qtdAMenos ? 'aviso' : 'ok'));
-    alvo.appendChild(indicador('Adicional manual (Santri)', SR.moeda(r.adicionalManual), 'o que o Santri tem como valor dos manifestos'));
+  function irParaLista(visao, chip, ordem) {
+    st.visao = visao; st.chip = chip || 'todas'; st.busca = ''; st.limite = 300; st.ordem = ordem || null; $('mbBusca').value = '';
+    desenharDetalhamento();
+    $('mbVisoes').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  function contar(lista, f) { return lista.filter(f).length; }
 
-  function mostrar(d) {
-    st.dados = d; st.visao = 'entregas'; st.chip = 'todas'; st.busca = ''; st.ordem = null; st.limite = 300;
-    $('mbBusca').value = '';
-    var topo = limpar($('mbAviso'));
-    if (d.vazio) {
-      $('mbResultado').classList.add('oculto');
-      topo.appendChild(SR.msg('aviso', (d.avisos || []).join(' ') || 'Não achei entregas de motoboy neste arquivo.'));
-      return;
+  // ── pontos de atenção (mesmas regras de antes, agora numa lista) ────────────
+  var COMPARAVEL = ['CONFERE', 'ARREDONDAMENTO', 'PAGO_A_MAIS', 'PAGO_A_MENOS'];
+  function pontosDeAtencao() {
+    var d = st.dados, r = d.resumo, en = d.entregas, ma = d.manifestos, P = [];
+    function add(nivel, n, titulo, sub, acao) { if (n > 0) P.push({ nivel: nivel, n: n, titulo: titulo, sub: sub, acao: acao }); }
+    add('erro', r.qtdAMais, 'Manifestos pagos a mais', 'Adicional acima do frete dos pedidos · ' + SR.moeda(r.aMais), function () { irParaLista('manifestos', 'mais', { id: 'diferenca', dir: -1 }); });
+    add('aviso', r.qtdAMenos, 'Manifestos pagos a menos', 'Adicional abaixo do frete dos pedidos · ' + SR.moeda(Math.abs(r.aMenos)), function () { irParaLista('manifestos', 'menos', { id: 'diferenca', dir: -1 }); });
+    add('erro', r.semFrete, 'Pedidos sem frete na planilha', 'O pedido não foi lançado na planilha de frete', function () { irParaLista('entregas', 'sem'); });
+    add('aviso', r.outroManifesto, 'Frete lançado em outro manifesto', 'Pedido na planilha, mas com outro número de manifesto', function () { irParaLista('entregas', 'outro'); });
+    add('aviso', r.qtdPagoDiferente, 'Valor pago diferente do adicional', 'Planilha e Santri não batem · saldo ' + sinal(r.difPagoAdicional), function () { irParaLista('manifestos', 'pagodif', { id: 'pagoSantri', dir: -1 }); });
+    add('aviso', r.soNaPlanilha, 'Só na planilha', 'Pedido de motoboy sem entrega no Santri', function () { irParaLista('soNaPlanilha'); });
+    add('aviso', r.comRetorno, 'Pedidos com retorno', 'Voltaram no Santri · confira se o frete deve ser pago', function () { irParaLista('entregas', 'retorno'); });
+    add('aviso', contar(en, function (e) { return e.situacaoTarifa === 'MOTOBOY_ABAIXO_DO_MINIMO'; }), 'Abaixo do mínimo de R$ 55', 'Frete do pedido menor que o mínimo do motoboy', function () { irParaLista('entregas', 'abaixo'); });
+    if (r.vendasBase) {
+      add('aviso', r.qtdPagoSemCobrar, 'Frete pago sem frete cobrado', SR.moeda(r.valorPagoSemCobrar) + ' pagos ao motoboy em pedidos sem frete cobrado do cliente', function () { irParaLista('entregas', 'pagosemcobrar', { id: 'margem', dir: 1 }); });
+      add('aviso', r.qtdPagoAcima, 'Frete pago acima do cobrado', SR.moeda(r.valorPagoAcima) + ' acima do que o cliente pagou de frete', function () { irParaLista('entregas', 'pagoacima', { id: 'margem', dir: 1 }); });
+      add('aviso', r.qtdCobradoSemFrete, 'Cobrado do cliente e sem frete lançado', SR.moeda(r.valorCobradoSemFrete) + ' cobrados e o pedido não está na planilha de frete', function () { irParaLista('entregas', 'cobradosemfrete'); });
     }
-    $('mbResultado').classList.remove('oculto');
-    var info = [];
-    info.push('Arquivo ' + d.arquivo + (d.emitido ? ' · emitido em ' + d.emitido : '') + ' · manifestos de ' + SR.dataBr(d.resumo.periodo.de).slice(0, 5) + ' a ' + SR.dataBr(d.resumo.periodo.ate));
-    info.push('Planilha de frete lida em ' + (d.ultimaLeitura || 'data desconhecida') + ' (' + SR.inteiro(d.baseFrete) + ' pedidos). Pedido lançado depois disso só aparece após "Sincronizar".');
-    if (d.outrosManifestos) info.push(SR.plural(d.outrosManifestos, 'manifesto de outro motorista foi ignorado', 'manifestos de outros motoristas foram ignorados') + '.');
-    (d.avisos || []).forEach(function (a) { info.push(a); });
-    topo.appendChild(SR.msg('info', info[0], info.slice(1)));
-    desenharResumo(); desenharVisoes(); desenharChips(); desenharTabela();
+    add('info', contar(ma, function (m) { return m.comparativo === 'SEM_ADICIONAL'; }), 'Manifestos sem adicional no Santri', 'Há frete lançado, mas o Santri não tem o valor', function () { irParaLista('manifestos', 'semadic'); });
+    add('info', contar(ma, function (m) { return m.comparativo === 'SEM_FRETE' || m.comparativo === 'SEM_DADOS'; }), 'Manifestos sem nada na planilha', 'Nenhum pedido do manifesto foi lançado', function () { irParaLista('manifestos', 'semfrete'); });
+    add('info', contar(en, function (e) { return e.status !== 'SEM_FRETE' && !e.motoboyNaPlanilha; }), 'Planilha não marca MOTOBOY', 'Pedido lançado com outro motorista', function () { irParaLista('entregas', 'nao-moto'); });
+    var ordem = { erro: 0, aviso: 1, info: 2 };
+    return P.sort(function (a, b) { return ordem[a.nivel] - ordem[b.nivel]; });
   }
 
-  // ── CSV ────────────────────────────────────────────────────────────────────
-  function baixar() {
-    var lista = linhasVisiveis(), cols = COLUNAS[st.visao];
-    var campo = function (v) { var s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    var linhas = [cols.map(function (c) { return campo(c.nome); }).join(';')].concat(lista.map(function (r) {
-      return cols.map(function (c) {
-        var v = c.v(r);
-        if (st.visao === 'entregas' && c.id === 'local') return campo(localTxt(r) + (r.logradouro ? ' - ' + enderecoTxt(r) : ''));
-        if (st.visao === 'entregas' && c.id === 'status') return campo(r.rotuloStatus + (r.status === 'OUTRO_MANIFESTO' ? ' (' + r.manifestosFrete.join(', ') + ')' : ''));
-        if (c.id === 'data') return campo(dataTxt(v) === '—' ? '' : SR.dataBr(v));
-        return c.num ? (v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',')) : campo(c.t ? c.t(r) : v);
-      }).join(';');
+  // ── resumo executivo ───────────────────────────────────────────────────────
+  function kpi(rotulo, valor, sub, tom, barra) {
+    return h('div', { class: 'mb-kpi' }, [h('span', { class: 'rot' }, rotulo), h('span', { class: 'val ' + (tom || '') }, valor), h('span', { class: 'sub' }, sub),
+      barra === undefined ? null : h('div', { class: 'barra' }, h('i', { style: 'width: ' + barra + '%' }))]);
+  }
+  function desenharHero() {
+    var d = st.dados, r = d.resumo, P = st.pontos, alvo = limpar($('mbHero'));
+    var criticos = contar(P, function (p) { return p.nivel === 'erro'; }), revisar = contar(P, function (p) { return p.nivel === 'aviso'; });
+    var nivel = criticos ? 'erro' : revisar ? 'aviso' : 'ok';
+    var titulo = nivel === 'ok' ? 'Nada fora do esperado neste período'
+      : SR.plural(criticos + revisar, 'ponto de atenção', 'pontos de atenção') + (criticos ? ' · ' + SR.plural(criticos, 'crítico', 'críticos') : '');
+    var frases = [];
+    if (r.qtdAMais || r.qtdAMenos) frases.push(['Adicional manual contra o frete dos pedidos: ', h('b', {}, SR.moeda(r.aMais)), ' a mais em ' + SR.plural(r.qtdAMais, 'manifesto', 'manifestos') + ' e ', h('b', {}, SR.moeda(Math.abs(r.aMenos))), ' a menos em ' + SR.plural(r.qtdAMenos, 'manifesto', 'manifestos') + '.']);
+    if (r.semFrete) frases.push([h('b', {}, SR.inteiro(r.semFrete)), ' pedidos (' + Math.round(r.semFrete / r.entregas * 100) + '%) sem frete lançado na planilha.']);
+    if (r.vendasBase && r.qtdPagoSemCobrar) frases.push([h('b', {}, SR.moeda(r.valorPagoSemCobrar)), ' pagos ao motoboy em ' + SR.plural(r.qtdPagoSemCobrar, 'pedido', 'pedidos') + ' sem frete cobrado do cliente.']);
+    alvo.appendChild(h('div', { class: 'mb-veredito' }, [h('i', { class: 'pt ' + nivel }), h('div', {}, [h('strong', {}, titulo),
+      h('p', {}, frases.length ? frases.map(function (f, i) { return h('span', {}, [i ? ' ' : null].concat(f)); }) : 'Os pedidos e manifestos do período fecham com a planilha de frete e com o Santri.')])]));
+    var pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0, liquido = arredondar(r.adicionalComparavel - r.freteComparavel);
+    var kp = [
+      kpi('Pedidos', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.plural(r.locais, 'local', 'locais')),
+      kpi('Cobertura de frete', pct + '%', SR.inteiro(r.comFrete) + ' de ' + SR.inteiro(r.entregas) + ' pedidos na planilha', pct === 100 ? 'ok' : pct < 70 ? 'erro' : 'aviso', pct),
+      kpi('Adicional − frete dos pedidos', sinal(liquido), 'saldo em ' + SR.plural(r.qtdComparaveis, 'manifesto comparável', 'manifestos comparáveis'), liquido > 0.01 ? 'erro' : liquido < -0.01 ? 'aviso' : 'ok')
+    ];
+    kp.push(r.vendasBase
+      ? kpi('Margem do frete', sinal(r.margemTotal), 'cobrado ' + SR.moeda(r.margemCobrado) + ' − pago ' + SR.moeda(r.margemPago) + ' em ' + SR.plural(r.margemQtd, 'pedido', 'pedidos'), r.margemTotal < -0.01 ? 'aviso' : 'ok')
+      : kpi('Valor pago − adicional', sinal(r.difPagoAdicional), SR.plural(r.qtdPagoDiferente, 'manifesto', 'manifestos') + ' com valor pago diferente do Santri', r.qtdPagoDiferente ? 'aviso' : 'ok'));
+    alvo.appendChild(h('div', { class: 'mb-kpis' }, kp));
+  }
+
+  function desenharAtencao() {
+    var alvo = limpar($('mbAtencao')), P = st.pontos, LIM = 6;
+    var crit = contar(P, function (p) { return p.nivel === 'erro'; });
+    $('mbAtenCont').textContent = P.length ? SR.plural(P.length, 'item', 'itens') + (crit ? ' · ' + SR.plural(crit, 'crítico', 'críticos') : '') : '';
+    if (!P.length) { alvo.appendChild(h('div', { class: 'mb-faixa ok', style: 'border: 0; border-radius: 0' }, 'Nenhum ponto de atenção neste período.')); return; }
+    var nome = { erro: 'crítico', aviso: 'a revisar', info: 'informativo' };
+    P.slice(0, st.verTodos ? P.length : LIM).forEach(function (p) {
+      var b = h('button', { type: 'button', class: 'mb-item', 'aria-label': p.titulo + ': ' + p.n + ' (' + nome[p.nivel] + ')', onclick: p.acao },
+        [h('i', { class: 'pt ' + p.nivel }), h('span', { class: 'tx' }, [h('b', {}, p.titulo), h('small', {}, p.sub)]), h('span', { class: 'n' }, SR.inteiro(p.n)), svgHtml(SETA)]);
+      alvo.appendChild(b);
+    });
+    if (P.length > LIM) alvo.appendChild(h('button', { type: 'button', class: 'mb-mais', onclick: function () { st.verTodos = !st.verTodos; desenharAtencao(); } }, st.verTodos ? 'Mostrar menos' : 'Mostrar todos os ' + P.length + ' itens'));
+  }
+
+  // ── evolução mensal: gráficos e tabela ─────────────────────────────────────
+  function agregarMeses() {
+    var d = st.dados, V = !!d.resumo.vendasBase, meses = {};
+    function g(k) { return meses[k] || (meses[k] = { k: k, manifestos: 0, pedidos: 0, comFrete: 0, outro: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0 }); }
+    d.manifestos.forEach(function (m) {
+      var k = (m.data || '').slice(0, 7); if (!k) return;
+      var x = g(k); x.manifestos++;
+      if (COMPARAVEL.indexOf(m.comparativo) >= 0) { x.adicional += m.adicionalManual; x.frete += m.tabela; }
+    });
+    d.entregas.forEach(function (e) {
+      var k = (e.data || '').slice(0, 7); if (!k) return;
+      var x = g(k); x.pedidos++;
+      if (e.status === 'COM_FRETE') x.comFrete++; else if (e.status === 'OUTRO_MANIFESTO') x.outro++; else x.sem++;
+      if (V && e.margem !== null) { x.cobrado += e.freteCobrado; x.pago += e.fretePago; x.margem += e.margem; }
+    });
+    return Object.keys(meses).sort().map(function (k) { var x = meses[k]; x.rot = SR.nomeMes(k).split(' de ')[0]; x.curto = x.rot.slice(0, 3); return x; });
+  }
+
+  function passoBonito(v) { var p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+  function compacto(v) { var a = Math.abs(v); if (a >= 1e6) return 'R$ ' + (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi'; if (a >= 1000) return 'R$ ' + (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil'; return 'R$ ' + Math.round(v).toLocaleString('pt-BR'); }
+  function svgEl(tag, attrs, filhos) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] !== null && attrs[k] !== undefined) el.setAttribute(k, attrs[k]); });
+    [].concat(filhos || []).forEach(function (f) { if (f != null) el.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
+    return el;
+  }
+  /** Barra com a ponta de cima arredondada (4 px) e a base reta, encostada no eixo. */
+  function caminhoBarra(x, y, w, hgt) {
+    if (hgt <= 0.5) return '';
+    var r = Math.min(4, w / 2, hgt);
+    return 'M' + x + ',' + (y + hgt) + ' V' + (y + r) + ' Q' + x + ',' + y + ' ' + (x + r) + ',' + y + ' H' + (x + w - r) + ' Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + ' V' + (y + hgt) + ' Z';
+  }
+
+  /**
+   * Gráfico de barras agrupadas por mês (SVG). Um só eixo; eixo e grade discretos; barras finas com 3 px entre si; dica ao passar o mouse
+   * ou ao focar o mês. Com uma única série os valores vão em cima de cada barra (com várias ficam na dica e na tabela).
+   * @param {{series: {nome: string, cor: string}[], meses: Object[], valor: function, fmtEixo: function, fmtLabel: function, linhasDica: function}} cfg
+   */
+  function graficoBarras(alvo, cfg) {
+    var W = 560, H = 240, L = 54, R = 8, T = 22, B = 30, n = cfg.meses.length, s = cfg.series.length;
+    var maxV = 0; cfg.meses.forEach(function (m) { cfg.series.forEach(function (_, i) { maxV = Math.max(maxV, cfg.valor(m, i)); }); });
+    var passo = passoBonito((maxV || 1) / 4), topo = Math.max(passo, Math.ceil(maxV / passo) * passo), ticks = Math.round(topo / passo);
+    var yv = function (v) { return T + (H - T - B) * (1 - v / topo); };
+    var gw = (W - L - R) / n, gap = 3, bw = Math.min(30, (gw * 0.62 - gap * (s - 1)) / s), tot = s * bw + gap * (s - 1);
+    var svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': cfg.titulo });
+    for (var i = 0; i <= ticks; i++) {
+      var yy = yv(i * passo);
+      svg.appendChild(svgEl('line', { x1: L, x2: W - R, y1: yy, y2: yy, stroke: i === 0 ? '#cfd2da' : '#eceef2', 'stroke-width': 1 }));
+      svg.appendChild(svgEl('text', { x: L - 8, y: yy + 4, 'text-anchor': 'end', style: 'fill: var(--texto-3); font-size: 10.5px' }, cfg.fmtEixo(i * passo)));
+    }
+    var tip = h('div', { class: 'mb-tip oculto' });
+    cfg.meses.forEach(function (m, gi) {
+      var x0 = L + gi * gw, cx = x0 + gw / 2, ini = x0 + (gw - tot) / 2;
+      var fundo = svgEl('rect', { x: x0 + 4, y: T - 6, width: gw - 8, height: H - T - B + 6, rx: 6, fill: '#f0f1f4', opacity: 0 });
+      svg.appendChild(fundo);
+      cfg.series.forEach(function (sr, si) {
+        var v = cfg.valor(m, si), x = ini + si * (bw + gap), y = yv(v);
+        svg.appendChild(svgEl('path', { d: caminhoBarra(x, y, bw, yv(0) - y), fill: sr.cor }));
+        if (s === 1 && n <= 8) svg.appendChild(svgEl('text', { x: x + bw / 2, y: y - 6, 'text-anchor': 'middle', style: 'fill: var(--texto-2); font-size: 11px; font-weight: 600' }, cfg.fmtLabel(v, m)));
+      });
+      svg.appendChild(svgEl('text', { x: cx, y: H - 10, 'text-anchor': 'middle', style: 'fill: var(--texto-3); font-size: 11px' }, m.curto));
+      var mostrar = function () {
+        fundo.setAttribute('opacity', 1);
+        limpar(tip).classList.remove('oculto');
+        tip.appendChild(h('b', {}, m.rot));
+        cfg.linhasDica(m, gi).forEach(function (l) {
+          tip.appendChild(h('div', { class: l[2] || '' }, [h('span', {}, [l[3] ? h('i', { style: 'background: ' + l[3] }) : null, l[0]]), h('span', {}, l[1])]));
+        });
+        var rs = svg.getBoundingClientRect(), rf = alvo.getBoundingClientRect(), esq = rs.left - rf.left + (cx / W) * rs.width, meia = tip.offsetWidth / 2 || 90;
+        tip.style.left = Math.max(meia, Math.min(rf.width - meia, esq)) + 'px';
+        tip.style.top = (rs.top - rf.top + 8) + 'px';
+      };
+      var esconder = function () { fundo.setAttribute('opacity', 0); tip.classList.add('oculto'); };
+      var hit = svgEl('rect', { x: x0, y: T - 6, width: gw, height: H - T - B + 6, fill: 'transparent', tabindex: 0, role: 'img', 'aria-label': m.rot + ': ' + cfg.linhasDica(m, gi).map(function (l) { return l[0] + ' ' + l[1]; }).join(', '), style: 'outline: none; cursor: default' });
+      hit.addEventListener('mouseenter', mostrar); hit.addEventListener('focus', mostrar); hit.addEventListener('mouseleave', esconder); hit.addEventListener('blur', esconder);
+      svg.appendChild(hit);
+    });
+    limpar(alvo);
+    var leg = cfg.series.length > 1 ? h('div', { class: 'mb-leg' }, cfg.series.map(function (sr) { return h('span', {}, [h('i', { style: 'background: ' + sr.cor }), sr.nome]); })) : null;
+    alvo.appendChild(h('figcaption', {}, [h('b', {}, cfg.titulo), leg]));
+    alvo.appendChild(svg); alvo.appendChild(tip);
+  }
+
+  function desenharGraficos() {
+    var meses = agregarMeses(), V = !!st.dados.resumo.vendasBase;
+    if (!V) st.grafico = 'adicionalfrete';
+    var dif = function (m, i, f) { var p = meses[i - 1]; return p ? f(m) - f(p) : null; };
+    var trocar = function (id) { return function () { st.grafico = id; st.graficoManual = true; desenharGraficos(); }; };
+    var seletor = V ? h('div', { class: 'mb-seg', role: 'group', 'aria-label': 'Comparação do gráfico' }, [
+      h('button', { type: 'button', 'aria-pressed': String(st.grafico === 'pagocobrado'), onclick: trocar('pagocobrado') }, 'Pago × cobrado'),
+      h('button', { type: 'button', 'aria-pressed': String(st.grafico === 'adicionalfrete'), onclick: trocar('adicionalfrete') }, 'Adicional × frete')]) : null;
+    var linhaVs = function (rot, m, i, f) { var d = dif(m, i, f); return d === null ? null : [rot, (d > 0 ? '+ ' : d < 0 ? '− ' : '') + SR.moeda(Math.abs(d)), 'sep']; };
+    var cfg1 = st.grafico === 'pagocobrado'
+      ? { titulo: 'Frete cobrado × frete pago', series: [{ nome: 'Cobrado do cliente', cor: COR1 }, { nome: 'Pago (planilha)', cor: COR2 }], valor: function (m, i) { return i ? m.pago : m.cobrado; },
+          linhasDica: function (m, gi) { return [['Cobrado do cliente', SR.moeda(m.cobrado), '', COR1], ['Pago (planilha)', SR.moeda(m.pago), '', COR2], ['Margem', sinal(arredondar(m.margem)), 'sep'], linhaVs('vs. mês anterior', m, gi, function (x) { return arredondar(x.margem); })].filter(Boolean); } }
+      : { titulo: 'Adicional pago × frete dos pedidos', series: [{ nome: 'Adicional (Santri)', cor: COR1 }, { nome: 'Frete dos pedidos (planilha)', cor: COR2 }], valor: function (m, i) { return i ? m.frete : m.adicional; },
+          linhasDica: function (m, gi) { return [['Adicional (Santri)', SR.moeda(m.adicional), '', COR1], ['Frete dos pedidos', SR.moeda(m.frete), '', COR2], ['Adicional − frete', sinal(arredondar(m.adicional - m.frete)), 'sep'], linhaVs('vs. mês anterior', m, gi, function (x) { return arredondar(x.adicional - x.frete); })].filter(Boolean); } };
+    cfg1.meses = meses; cfg1.fmtEixo = compacto; cfg1.fmtLabel = compacto;
+    limpar($('mbGrafSeletor'));
+    if (seletor) $('mbGrafSeletor').appendChild(seletor);
+    graficoBarras($('mbGraf1'), cfg1);
+    var pctSem = function (m) { return m.pedidos ? (m.sem + m.outro) / m.pedidos * 100 : 0; };
+    graficoBarras($('mbGraf2'), {
+      titulo: 'Pedidos sem frete lançado', series: [{ nome: 'Sem frete na planilha', cor: COR_CRITICA }], meses: meses, valor: function (m) { return pctSem(m); },
+      fmtEixo: function (v) { return Math.round(v) + '%'; }, fmtLabel: function (v) { return Math.round(v) + '%'; },
+      linhasDica: function (m, gi) {
+        var l = [['Sem frete', (m.sem + m.outro) + ' de ' + m.pedidos + ' (' + Math.round(pctSem(m)) + '%)', '', COR_CRITICA], ['Em outro manifesto', String(m.outro)], ['Com frete lançado', String(m.comFrete)]];
+        var p = meses[gi - 1]; if (p) { var d = Math.round(pctSem(m) - pctSem(p)); l.push(['vs. mês anterior', (d > 0 ? '+ ' : d < 0 ? '− ' : '') + Math.abs(d) + ' p.p.', 'sep']); }
+        return l;
+      }
+    });
+    $('mbGrafNota').textContent = 'O primeiro e o último mês podem estar incompletos, conforme o período escolhido. Passe o mouse (ou use Tab) sobre um mês para ver os valores.' + (V ? '' : ' Importe a "Relação de fretes sobre vendas" para comparar também com o frete cobrado do cliente.');
+  }
+
+  function desenharMensal() {
+    var meses = agregarMeses(), V = !!st.dados.resumo.vendasBase;
+    var tot = { manifestos: 0, pedidos: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0 };
+    var cel = function (v, cls) { return h('td', { class: 'dir' + (cls ? ' ' + cls : '') }, v); };
+    var dif = function (g) { var d = arredondar(g.adicional - g.frete); return cel(sinal(d), d > 0.01 ? 'mb-pos' : d < -0.01 ? 'mb-neg' : ''); };
+    var vendasCels = function (g) { var m = arredondar(g.margem); return V ? [cel(SR.moeda(g.cobrado)), cel(SR.moeda(g.pago)), cel(sinal(m), m < -0.01 ? 'mb-neg' : '')] : []; };
+    var corpo = h('tbody', {}, meses.map(function (g) {
+      ['manifestos', 'pedidos', 'adicional', 'frete', 'cobrado', 'pago', 'margem'].forEach(function (c) { tot[c] += g[c]; }); tot.sem += g.sem + g.outro;
+      return h('tr', {}, [h('td', {}, g.rot), cel(g.manifestos), cel(g.pedidos), cel(g.sem + g.outro), cel(SR.moeda(g.adicional)), cel(SR.moeda(g.frete)), dif(g)].concat(vendasCels(g)));
     }));
-    var blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy-' + st.visao + '.csv';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    SR.toast(lista.length + ' linhas exportadas.');
+    var pe = h('tfoot', {}, h('tr', {}, [h('td', {}, 'Total'), cel(tot.manifestos), cel(tot.pedidos), cel(tot.sem), cel(SR.moeda(tot.adicional)), cel(SR.moeda(tot.frete)), dif(tot)].concat(vendasCels(tot))));
+    var cab = h('thead', {}, h('tr', {}, ['Mês', 'Manifestos', 'Pedidos', 'Pedidos sem frete', 'Adicional (Santri)', 'Frete dos pedidos', 'Adicional − frete'].concat(V ? ['Cobrado do cliente', 'Pago (casados)', 'Margem'] : []).map(function (t, i) { return h('th', { class: i ? 'dir' : '' }, h('button', { type: 'button', style: 'cursor: default' }, t)); })));
+    limpar($('mbMensalCorpo')).appendChild(h('div', { class: 'mb-mes' }, [h('table', { class: 'mb-tab' }, [cab, corpo, pe]),
+      h('p', { class: 'mb-nota' }, 'Adicional e frete somam só os manifestos comparáveis (os que têm adicional no Santri e pedidos na planilha). "Pedidos sem frete" inclui os lançados em outro manifesto.' + (V ? ' Cobrado, pago e margem somam só os pedidos em que se sabe o que foi cobrado e o que foi lançado como pago.' : ''))]));
   }
 
-  // ── detalhe de uma entrega (painel lateral) ───────────────────────────────
+  // ── painéis de detalhe ─────────────────────────────────────────────────────
   function bloco(titulo, pares) {
     var dl = h('dl', {}, []);
     pares.forEach(function (p) { if (p[1] === null || p[1] === undefined || p[1] === '' || p[1] === '—') return; dl.appendChild(h('dt', {}, p[0])); dl.appendChild(h('dd', {}, p[1])); });
     return h('div', {}, [h('h3', {}, titulo), dl]);
   }
+  function blocoCobranca(e) {
+    if (e.cobranca === 'SEM_BASE') return null;
+    var pares = [];
+    if (e.cobranca === 'COBRADO') pares = [['Frete cobrado', SR.moeda(e.freteCobrado)], ['Tipo de frete', e.tipoFreteCobrado], ['Recebimento do pedido', e.dataRecebimento ? SR.dataBr(e.dataRecebimento) : ''],
+      ['Valor líquido do pedido', e.valorPedidoVenda === null ? '' : SR.moeda(e.valorPedidoVenda)], ['% do frete', e.pctFrete === null ? '' : num(e.pctFrete, 2) + '%']];
+    else pares = [['Situação', e.rotuloCobranca], ['Frete cobrado', e.cobranca === 'NAO_COBRADO' ? SR.moeda(0) : '']];
+    if (e.fretePago !== null) pares.push(['Frete pago (planilha)', SR.moeda(e.fretePago)]);
+    if (e.margem !== null) pares.push(['Margem (cobrado − pago)', sinal(e.margem)]);
+    var corpo = bloco('Frete cobrado do cliente', pares);
+    if (DICA_COBRANCA[e.cobranca]) corpo.appendChild(h('p', { class: 'mb-nota' }, DICA_COBRANCA[e.cobranca]));
+    return corpo;
+  }
   function detalhe(e) {
     var d = st.dados, mf = d.manifestos.filter(function (m) { return m.manifesto === e.manifesto; })[0];
     var conta = e.status === 'OUTRO_MANIFESTO' ? 'Lançado no manifesto ' + e.manifestosFrete.join(', ') + ' da planilha' : '';
     var corpo = h('div', { class: 'mb-det' }, [
-      h('div', {}, [h('span', { class: 'selo ' + NIVEL_STATUS[e.status] }, e.rotuloStatus), ' ', h('span', { class: 'item-meta' }, AJUDA_STATUS[e.status])]),
+      h('div', {}, [estado(NIVEL_STATUS[e.status], e.rotuloStatus), h('p', { class: 'mb-nota' }, AJUDA_STATUS[e.status])]),
       bloco('Entrega', [['Cliente', e.cliente], ['Pedido', e.pedidoTexto || e.pedido], ['Nota(s) fiscal(is)', e.notas.join(', ')], ['Situação', e.temRetorno ? 'Com retorno no Santri' : e.retorno], ['Peso total', e.peso === null ? '' : num(e.peso, 2) + ' kg'], ['Valor dos produtos', e.valorProdutos === null ? '' : SR.moeda(e.valorProdutos)]]),
       e.linhasSantri > 1 ? bloco('Partes no Santri (' + e.linhasSantri + ')', e.partes.map(function (p) { return [p.entrega + (p.nota ? ' · NF ' + p.nota : ''), [p.origem, p.peso === null ? '' : num(p.peso, 2) + ' kg', p.valorProdutos === null ? '' : SR.moeda(p.valorProdutos), p.retorno].filter(String).join(' · ')]; })) : null,
       bloco('Local de entrega', [['Endereço', enderecoTxt(e)], ['Bairro', e.bairro], ['Cidade', [e.cidade, e.estado].filter(String).join(' / ')], ['CEP', e.cep], ['Rota', e.rota]]),
+      blocoCobranca(e),
       bloco('Frete na planilha', e.status === 'SEM_FRETE' ? [['Situação', 'Pedido não encontrado na planilha de frete']] : [
         ['Frete do pedido', e.custo === null ? '' : SR.moeda(e.custo)], ['Tipo', e.tipo], ['Valor da tabela', e.valorTabela === null ? '' : SR.moeda(e.valorTabela)],
         ['Extra manual', e.extra ? SR.moeda(e.extra) : ''], ['Motivo', e.motivo], ['Tarifa', e.rotuloTarifa], ['Motorista na planilha', e.motoristaPlanilha + (e.motoboyNaPlanilha ? '' : ' (não marcado como MOTOBOY)')],
@@ -297,54 +622,198 @@
     ]);
     SR.abrirPainel('Pedido ' + (e.pedidoTexto || e.pedido), dataTxt(e.data) + ' · manifesto ' + e.manifesto, [corpo]);
   }
+  function detalheManifesto(m) {
+    var pedidos = st.dados.entregas.filter(function (e) { return e.manifesto === m.manifesto; }), d = m.diferencaAdicional;
+    var conta = h('div', { class: 'mb-conta' }, [
+      h('span', {}, 'Frete dos pedidos (planilha)'), h('span', {}, m.naPlanilha ? SR.moeda(m.tabela) : '—'),
+      h('span', {}, 'Adicional manual (Santri)'), h('span', {}, m.adicionalManual === null ? '—' : SR.moeda(m.adicionalManual)),
+      h('span', { class: 'tot' }, 'Adicional − frete'), h('span', { class: 'tot' }, d === null ? '—' : sinal(d)),
+      h('span', {}, 'Valor pago (planilha)'), h('span', {}, m.valorPago === null ? '—' : SR.moeda(m.valorPago)),
+      h('span', {}, 'Pago − adicional'), h('span', {}, m.diferencaSantri === null ? '—' : sinal(m.diferencaSantri))
+    ]);
+    var lista = h('div', {}, pedidos.map(function (e) {
+      return h('div', { style: 'display: flex; gap: var(--e-2); align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--borda); font-size: var(--fs-sm)' }, [
+        h('span', {}, [h('b', {}, e.pedidoTexto || e.pedido), ' · ' + e.cliente, h('br'), h('span', { class: 'mb-nota' }, localTxt(e) + (e.linhasSantri > 1 ? ' · ' + e.linhasSantri + ' partes' : ''))]),
+        h('span', { style: 'text-align: right; white-space: nowrap' }, [estado(NIVEL_STATUS[e.status], e.rotuloStatus), h('br'), h('span', { class: 'mb-nota' }, e.custo === null ? '—' : SR.moeda(e.custo))])]);
+    }));
+    var extra = m.pedidosForaDoSantri.length ? SR.msg('aviso', 'A planilha de frete tem neste manifesto ' + SR.plural(m.linhasExtras, 'linha', 'linhas') + ' de pedido que o Santri não tem nele (' + m.pedidosForaDoSantri.join(', ') + ', ' + SR.moeda(m.valorExtras) + ' na tabela). Elas não entram na comparação, mas o Valor pago da planilha pode incluí-las: confira o número do manifesto lançado.') : null;
+    var corpo = h('div', { class: 'mb-det' }, [
+      h('div', {}, [estado(m.nivelComparativo, m.rotuloComparativo), h('p', { class: 'mb-nota' }, AJUDA_COMP[m.comparativo])]),
+      conta,
+      bloco('Manifesto', [['Motorista', m.motorista + ' (' + m.codMotorista + ')'], ['Veículo', m.veiculo], ['Status no Santri', m.status], ['Cadastro', m.cadastro],
+        ['Entregas no Santri', m.entregasNoSantri === null ? '' : String(m.entregasNoSantri)], ['Pedidos', pedidos.length + ' (' + m.comFrete + ' com frete)']]),
+      extra,
+      h('div', {}, [h('h3', {}, 'Pedidos do manifesto'), lista])
+    ]);
+    SR.abrirPainel('Manifesto ' + m.manifesto, dataTxt(m.data) + ' · ' + m.motorista, [corpo]);
+  }
 
-  // ── envio do arquivo ───────────────────────────────────────────────────────
-  function erroEnvio(texto) { limpar($('mbErro')).appendChild(SR.msg('erro', texto)); }
+  // ── CSV ────────────────────────────────────────────────────────────────────
+  function baixar() {
+    var lista = linhasVisiveis(), cols = COLUNAS[st.visao].filter(function (c) { return !c.vendas || st.dados.resumo.vendasBase; });
+    var campo = function (v) { var s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var linhas = [cols.map(function (c) { return campo(c.nome); }).join(';')].concat(lista.map(function (r) {
+      return cols.map(function (c) {
+        var v = c.v(r);
+        if (st.visao === 'entregas' && c.id === 'local') return campo(localTxt(r) + (r.logradouro ? ' - ' + enderecoTxt(r) : ''));
+        if (st.visao === 'entregas' && c.id === 'status') return campo(r.rotuloStatus + (r.status === 'OUTRO_MANIFESTO' ? ' (' + r.manifestosFrete.join(', ') + ')' : ''));
+        if (st.visao === 'manifestos' && c.id === 'veredito') return campo(r.rotuloComparativo);
+        if (st.visao === 'manifestos' && c.id === 'diferenca') return r.diferencaAdicional === null ? '' : String(r.diferencaAdicional).replace('.', ',');
+        if (c.id === 'data') return campo(dataTxt(v) === '—' ? '' : SR.dataBr(v));
+        return c.num ? (v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',')) : campo(c.t ? c.t(r) : v);
+      }).join(';');
+    }));
+    var blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy-' + st.visao + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    SR.toast(lista.length + ' linhas exportadas.');
+  }
+
+  // ── contexto: período e fontes ─────────────────────────────────────────────
+  var PRESETS = [['tudo', 'Tudo'], ['mes', 'Este mês'], ['mesant', 'Mês passado'], ['30', '30 dias'], ['90', '90 dias']];
+  function mesAnterior(iso) { var d = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 2, 1)); return d.toISOString().slice(0, 10); }
+  function ultimoDia(mes) { return new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).toISOString().slice(0, 10); }
+  function faixaDoPreset(id) {
+    var hoje = (SR.cfg && SR.cfg.hoje) || (st.base && st.base.ate) || '';
+    if (id === 'tudo' || !hoje) return ['', ''];
+    if (id === 'mes') return [hoje.slice(0, 7) + '-01', hoje];
+    if (id === 'mesant') { var a = mesAnterior(hoje); return [a.slice(0, 7) + '-01', ultimoDia(a.slice(0, 7))]; }
+    var n = Number(id); return [SR.somarDias(hoje, -(n - 1)), hoje];
+  }
+  function aplicarPeriodo(preset, de, ate) { st.preset = preset; st.de = de; st.ate = ate; carregar(de, ate); }
+
+  function fonte(nivel, rotulo, texto, titulo) { return h('span', { class: 'mb-fonte', title: titulo || null }, [h('i', { class: 'pt ' + nivel }), h('span', {}, [h('b', { style: 'font-weight: 600; color: var(--texto-2)' }, rotulo + ' '), texto])]); }
+  function desenharContexto(periodo, d) {
+    var alvo = limpar($('mbContexto')), b = st.base;
+    if (!b) return;
+    var botoes = PRESETS.map(function (p) {
+      return h('button', { type: 'button', 'aria-pressed': String(st.preset === p[0]), onclick: function () { var f = faixaDoPreset(p[0]); aplicarPeriodo(p[0], f[0], f[1]); } }, p[1]);
+    });
+    var de = h('input', { type: 'date', value: periodo ? periodo.de : '', 'aria-label': 'Data inicial', min: b.de, max: b.ate });
+    var ate = h('input', { type: 'date', value: periodo ? periodo.ate : '', 'aria-label': 'Data final', min: b.de, max: b.ate });
+    var det = h('details', { class: 'mb-pers' }, [
+      h('summary', { class: st.preset === 'livre' ? 'on' : '' }, st.preset === 'livre' && periodo ? dataTxt(periodo.de) + ' – ' + SR.dataBr(periodo.ate) : 'Personalizado'),
+      h('div', { class: 'mb-pop' }, [de, ' a ', ate, h('button', { type: 'button', class: 'btn primario pequeno', onclick: function () {
+        if (!de.value || !ate.value) { SR.toast('Escolha a data inicial e a final.'); return; }
+        if (ate.value < de.value) { SR.toast('A data final precisa ser igual ou depois da inicial.'); return; }
+        det.removeAttribute('open'); aplicarPeriodo('livre', de.value, ate.value);
+      } }, 'Aplicar')])
+    ]);
+    document.addEventListener('click', function fecha(ev) { if (!document.body.contains(det)) { document.removeEventListener('click', fecha); return; } if (!det.contains(ev.target)) det.removeAttribute('open'); });
+    var v = st.vendas, u = b.ultimaImportacao;
+    var fs = [fonte('ok', 'Santri', SR.plural(b.manifestos, 'manifesto', 'manifestos') + ' · ' + dataTxt(b.de) + ' a ' + SR.dataBr(b.ate), u ? 'Última importação em ' + u.quando.slice(0, 16) + (u.usuario ? ' por ' + u.usuario : '') + (u.arquivo ? ' · ' + u.arquivo : '') : null)];
+    if (v && v.pronta === false) fs.push(fonte('aviso', 'Frete cobrado', 'aba APP_FRETE_VENDAS não existe (rode "setup")'));
+    else if (v && v.pedidos) fs.push(fonte('ok', 'Frete cobrado', SR.inteiro(v.pedidos) + ' pedidos · ' + dataTxt(v.de) + ' a ' + SR.dataBr(v.ate), v.ultimaImportacao ? 'Importado em ' + v.ultimaImportacao.quando.slice(0, 16) : null));
+    else fs.push(fonte('aviso', 'Frete cobrado', 'não importado', 'Importe a "Relação de fretes sobre vendas" para ver a margem do frete.'));
+    if (d && !d.vazio) fs.push(fonte(d.ultimaLeitura ? 'ok' : 'aviso', 'Planilha de frete', d.ultimaLeitura ? 'lida em ' + d.ultimaLeitura.slice(0, 16) : 'sem leitura', 'Pedido lançado depois da leitura só aparece após "Sincronizar frete" (' + SR.inteiro(d.baseFrete) + ' pedidos na base).'));
+    alvo.appendChild(h('div', { class: 'mb-seg', role: 'group', 'aria-label': 'Período da análise' }, botoes.concat([det])));
+    alvo.appendChild(h('div', { class: 'mb-fontes' }, fs));
+  }
+
+  function mostrar(d) {
+    st.dados = d; st.visao = 'manifestos'; st.chip = 'todas'; st.busca = ''; st.ordem = { id: 'diferenca', dir: -1 }; st.limite = 300; st.verTodos = false;
+    $('mbBusca').value = '';
+    var topo = limpar($('mbAviso'));
+    if (d.vazio) {
+      $('mbResultado').classList.add('oculto');
+      topo.appendChild(h('div', { class: 'mb-faixa aviso' }, 'Não há manifestos de motoboy entre ' + SR.dataBr(d.periodo.de) + ' e ' + SR.dataBr(d.periodo.ate) + '. A base vai de ' + SR.dataBr(d.base.de) + ' a ' + SR.dataBr(d.base.ate) + '.'));
+      return;
+    }
+    $('mbResultado').classList.remove('oculto');
+    if (!d.resumo.vendasBase) st.grafico = 'adicionalfrete'; else if (!st.graficoManual) st.grafico = 'pagocobrado';
+    st.pontos = pontosDeAtencao();
+    var avisos = [];
+    if (d.resumo.vendasBase && d.resumo.semDadoCobranca) avisos.push(SR.plural(d.resumo.semDadoCobranca, 'pedido está', 'pedidos estão') + ' fora do período do relatório de fretes (ou nos primeiros dias dele): não dá para afirmar se houve frete cobrado e eles ficam fora da margem.');
+    if (!d.resumo.vendasBase) avisos.push('Frete cobrado do cliente: importe a "Relação de fretes sobre vendas" para comparar com o que foi pago ao motoboy.');
+    avisos.forEach(function (a) { topo.appendChild(h('div', { class: 'mb-faixa', style: 'margin-bottom: var(--e-3)' }, a)); });
+    desenharHero(); desenharAtencao(); desenharGraficos(); desenharMensal(); desenharDetalhamento();
+  }
+
+  // ── importação e carga ─────────────────────────────────────────────────────
+  function faixa(tipo, titulo, linhas, fechavel) {
+    var el = h('div', { class: 'mb-faixa ' + tipo, role: tipo === 'erro' ? 'alert' : 'status' }, [h('div', {}, [h('strong', {}, titulo)].concat(linhas && linhas.length ? [h('ul', {}, linhas.map(function (l) { return h('li', {}, l); }))] : []))]);
+    if (fechavel) el.appendChild(h('button', { type: 'button', class: 'fecha', 'aria-label': 'Fechar', onclick: function () { el.remove(); } }, '×'));
+    return el;
+  }
+  function envio(el) { limpar($('mbEnvio')).appendChild(el); }
+  function erroEnvio(texto) { envio(faixa('erro', texto, null, true)); }
   var relogio = null;
   function progresso(sim) {
-    var alvo = $('mbProgresso'); clearInterval(relogio);
-    if (!sim) { alvo.classList.add('oculto'); return; }
-    limpar(alvo).classList.remove('oculto');
+    clearInterval(relogio);
+    $('mbEscolher').disabled = !!sim;
+    if (!sim) return;
     var seg = h('span', {}, '0 s'), inicio = Date.now();
-    alvo.appendChild(h('div', { class: 'giro' }));
-    alvo.appendChild(h('div', {}, [h('strong', {}, 'Lendo o relatório e cruzando com a planilha de frete…'), h('div', { class: 'item-meta' }, [st.arquivo.nome + ' · ', seg])]));
+    var el = h('div', { class: 'mb-faixa', role: 'status' }, [h('div', { class: 'giro' }), h('div', {}, [h('strong', {}, 'Importando ' + st.arquivo.nome), h('div', { style: 'color: var(--texto-3)' }, ['Lendo o relatório e guardando os dados · ', seg])])]);
+    envio(el);
     relogio = setInterval(function () { seg.textContent = Math.floor((Date.now() - inicio) / 1000) + ' s'; }, 1000);
   }
-  function analisar() {
-    limpar($('mbErro')); limpar($('mbAviso')); $('mbResultado').classList.add('oculto');
+  function resumoImport(r) { return r.novos + ' novos · ' + r.atualizados + ' atualizados · ' + r.iguais + ' sem mudança'; }
+  function enviar() {
+    limpar($('mbEnvio'));
     progresso(true);
-    SR.chamar('analisarMotoboy', [st.arquivo]).then(function (d) { progresso(false); mostrar(d); })
-      .catch(function (e) { progresso(false); $('mbArquivo').value = ''; erroEnvio(SR.erroServidor(e)); });
+    SR.chamar('importarMotoboy', [st.arquivo]).then(function (r) {
+      progresso(false); $('mbArquivo').value = '';
+      if (r.tipo === 'vendas') {
+        if (r.pedidos === undefined) { envio(faixa('aviso', (r.avisos || []).join(' ') || 'Não achei pedidos neste arquivo.', null, true)); return; }
+        var dv = [resumoImport(r)];
+        if (r.devolucoes) dv.push(SR.plural(r.devolucoes, 'linha de devolução foi ignorada', 'linhas de devolução foram ignoradas') + '.');
+        (r.avisos || []).forEach(function (a) { dv.push(a); });
+        envio(r.gravou ? faixa('ok', 'Frete cobrado importado: ' + SR.plural(r.pedidos, 'pedido', 'pedidos') + ' de ' + dataTxt(r.periodo.de) + ' a ' + SR.dataBr(r.periodo.ate) + '.', dv, true)
+          : faixa('', 'Nada mudou: os ' + SR.plural(r.pedidos, 'pedido', 'pedidos') + ' deste arquivo já estavam na base.', dv.slice(1), true));
+        return carregar(st.de, st.ate);
+      }
+      if (r.manifestos === undefined) { envio(faixa('aviso', (r.avisos || []).join(' ') || 'Não achei entregas de motoboy neste arquivo.', null, true)); return; }
+      var det = [resumoImport(r)];
+      if (r.outrosManifestos) det.push(SR.plural(r.outrosManifestos, 'manifesto de outro motorista foi ignorado', 'manifestos de outros motoristas foram ignorados') + '.');
+      envio(r.gravou ? faixa('ok', 'Importado: ' + SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' e ' + SR.plural(r.pedidos, 'pedido', 'pedidos') + ' de ' + dataTxt(r.periodo.de) + ' a ' + SR.dataBr(r.periodo.ate) + '.', det, true)
+        : faixa('', 'Nada mudou: os ' + SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' deste arquivo já estavam na base.', det.slice(1), true));
+      st.preset = 'tudo'; st.de = ''; st.ate = '';
+      return carregar('', '');
+    }).catch(function (e) { progresso(false); $('mbArquivo').value = ''; erroEnvio(SR.erroServidor(e)); });
   }
   function escolher(file) {
-    limpar($('mbErro'));
     if (!file) return;
     if (/\.xls$/i.test(file.name)) { erroEnvio('O formato antigo .xls não é aceito. No Santri, exporte em .ods ou salve o arquivo como .xlsx.'); return; }
     if (!/\.(ods|xlsx)$/i.test(file.name)) { erroEnvio('Envie o relatório em .ods ou .xlsx, como sai do Santri.'); return; }
     if (file.size > LIMITE_BYTES) { erroEnvio('Arquivo grande demais. Exporte um período menor.'); return; }
     var leitor = new FileReader();
-    leitor.onload = function () { st.arquivo = { nome: file.name, base64: String(leitor.result).split(',')[1] }; analisar(); };
+    leitor.onload = function () { st.arquivo = { nome: file.name, base64: String(leitor.result).split(',')[1] }; enviar(); };
     leitor.onerror = function () { erroEnvio('Não consegui ler o arquivo. Tente de novo.'); };
     leitor.readAsDataURL(file);
   }
 
+  function carregar(de, ate) {
+    return SR.chamar('consultarMotoboy', [de || '', ate || ''], 'Carregando a análise dos motoboys…').then(function (d) {
+      st.carregado = true; st.base = d.base; st.vendas = d.freteVendas || null;
+      var vazia = !d.base;
+      $('mbZona').classList.toggle('oculto', !vazia);
+      $('mbConteudo').classList.toggle('oculto', vazia);
+      if (vazia) return;
+      if (!st.preset) st.preset = 'tudo';
+      desenharContexto(d.periodo, d);
+      mostrar(d);
+    }).catch(function (e) { $('mbResultado').classList.add('oculto'); erroEnvio(SR.erroServidor(e)); });
+  }
+  function recarregar() { return carregar(st.de, st.ate); }
+
   function iniciar(cfg) {
     var cod = limpar($('mbCodigos'));
-    (cfg.motoboyCodigos || []).forEach(function (c) { cod.appendChild(h('span', { class: 'selo neutro' }, c.replace(/(\d)(\d{3})$/, '$1.$2'))); });
+    (cfg.motoboyCodigos || []).forEach(function (c) { cod.appendChild(h('span', {}, c.replace(/(\d)(\d{3})$/, '$1.$2'))); });
   }
 
-  var zona = $('mbZona');
-  zona.addEventListener('click', function () { $('mbArquivo').click(); });
-  zona.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('mbArquivo').click(); } });
-  ['dragenter', 'dragover'].forEach(function (n) { zona.addEventListener(n, function (ev) { ev.preventDefault(); zona.classList.add('arrastando'); }); });
-  ['dragleave', 'drop'].forEach(function (n) { zona.addEventListener(n, function (ev) { ev.preventDefault(); zona.classList.remove('arrastando'); }); });
-  zona.addEventListener('drop', function (ev) { escolher(ev.dataTransfer.files[0]); });
+  var vista = $('viewMotoboy');
+  $('mbEscolher').addEventListener('click', function () { $('mbArquivo').click(); });
+  $('mbZona').addEventListener('click', function () { $('mbArquivo').click(); });
+  $('mbZona').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('mbArquivo').click(); } });
+  ['dragenter', 'dragover'].forEach(function (n) { vista.addEventListener(n, function (ev) { ev.preventDefault(); vista.classList.add('arrastando'); }); });
+  ['dragleave', 'drop'].forEach(function (n) { vista.addEventListener(n, function (ev) { ev.preventDefault(); if (n === 'drop' || ev.target === vista) vista.classList.remove('arrastando'); }); });
+  vista.addEventListener('drop', function (ev) { vista.classList.remove('arrastando'); escolher(ev.dataTransfer.files[0]); });
   $('mbArquivo').addEventListener('change', function () { escolher(this.files[0]); });
   $('mbBusca').addEventListener('input', function () { st.busca = this.value; st.limite = 300; desenharTabela(); });
   $('mbBaixar').addEventListener('click', baixar);
   $('mbSincronizar').addEventListener('click', function () { if (window.SRFrete) SRFrete.sincronizar(false); });
 
-  SR.aoEntrar.motoboy = function () { $('viewMotoboy').classList.add('larga'); };
-  window.SRMotoboy = { iniciar: iniciar };
+  SR.aoEntrar.motoboy = function () { if (!st.carregado) carregar(st.de, st.ate); };
+  window.SRMotoboy = { iniciar: iniciar, recarregar: recarregar };
 })();
 </script>

@@ -87,6 +87,12 @@ function criarAmbiente(inicial) {
   ctx.repoPagamentosPronto_ = () => true;
   ctx.repoLerPagamentos_ = () => clonar(base.pagamentos);
   ctx.repoGravarPagamentos_ = linhas => { linhas.forEach(l => base.pagamentos.push(clonar(l))); };
+  ctx.repoFreteVendasPronto_ = () => true;
+  ctx.repoLerFreteVendas_ = () => (base.freteVendas || []).map(x => clonar(x));
+  ctx.repoGravarFreteVendas_ = finais => { base.freteVendas = clonar(finais); };
+  ctx.repoMotoboyPronto_ = () => true;
+  ctx.repoLerMotoboy_ = () => (base.motoboy || []).map(x => clonar(x));
+  ctx.repoGravarMotoboy_ = finais => { base.motoboy = clonar(finais); };
   ctx.repoFretePronto_ = () => true;
   ctx.repoLerOrigemFrete_ = () => {
     if (!base.origemFrete) throw new Error('A planilha de frete não está configurada.');

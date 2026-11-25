@@ -258,6 +258,52 @@ function repoGravar_(pacote, meta, registro) {
 // ── frete (Fase 3) ──────────────────────────────────────────────────────────
 
 /** As abas do frete já foram criadas pelo setup? */
+/** A aba APP_FRETE_VENDAS existe? Sem ela a análise de motoboy funciona, só sem o frete cobrado do cliente. */
+function repoFreteVendasPronto_() {
+  return !!planilha_().getSheetByName(CONFIG.ABA_FRETE_VENDAS);
+}
+
+function repoLerFreteVendas_() {
+  return lerAba_(CONFIG.ABA_FRETE_VENDAS, CAMPOS_FRETE_VENDA).objetos.filter(function (o) { return o.chave; });
+}
+
+/** Reescreve a APP_FRETE_VENDAS com o estado final (o pedido reimportado já substituiu o antigo). Linhas que sobram no fim são limpas. */
+function repoGravarFreteVendas_(finais) {
+  var aba = lerAba_(CONFIG.ABA_FRETE_VENDAS, CAMPOS_FRETE_VENDA), antes = aba.valores.length;
+  if (finais.length) {
+    var falta = finais.length + 1 - aba.sheet.getMaxRows();
+    if (falta > 0) aba.sheet.insertRowsAfter(aba.sheet.getMaxRows(), falta);
+    var formatos = formatosDaLinha_(CAMPOS_FRETE_VENDA, aba.mapa, aba.largura);
+    var linhas = finais.map(function (f) { return linhaDeObjeto_(f, CAMPOS_FRETE_VENDA, aba.mapa, aba.largura); });
+    aba.sheet.getRange(2, 1, linhas.length, aba.largura).setNumberFormats(linhas.map(function () { return formatos; })).setValues(linhas);
+  }
+  if (antes > finais.length) aba.sheet.getRange(finais.length + 2, 1, antes - finais.length, aba.largura).clearContent();
+  SpreadsheetApp.flush();
+}
+
+/** A aba APP_MOTOBOY existe? Quem já instalou antes precisa rodar "setup" de novo. */
+function repoMotoboyPronto_() {
+  return !!planilha_().getSheetByName(CONFIG.ABA_MOTOBOY);
+}
+
+function repoLerMotoboy_() {
+  return lerAba_(CONFIG.ABA_MOTOBOY, CAMPOS_MOTOBOY).objetos.filter(function (o) { return o.chave; });
+}
+
+/** Reescreve a APP_MOTOBOY com o estado final (as linhas antigas dos manifestos reimportados já foram trocadas). Linhas que sobram no fim são limpas. */
+function repoGravarMotoboy_(finais) {
+  var aba = lerAba_(CONFIG.ABA_MOTOBOY, CAMPOS_MOTOBOY), antes = aba.valores.length;
+  if (finais.length) {
+    var falta = finais.length + 1 - aba.sheet.getMaxRows();
+    if (falta > 0) aba.sheet.insertRowsAfter(aba.sheet.getMaxRows(), falta);
+    var formatos = formatosDaLinha_(CAMPOS_MOTOBOY, aba.mapa, aba.largura);
+    var linhas = finais.map(function (f) { return linhaDeObjeto_(f, CAMPOS_MOTOBOY, aba.mapa, aba.largura); });
+    aba.sheet.getRange(2, 1, linhas.length, aba.largura).setNumberFormats(linhas.map(function () { return formatos; })).setValues(linhas);
+  }
+  if (antes > finais.length) aba.sheet.getRange(finais.length + 2, 1, antes - finais.length, aba.largura).clearContent();
+  SpreadsheetApp.flush();
+}
+
 function repoFretePronto_() {
   var ss = planilha_();
   return [CONFIG.ABA_FRETES, CONFIG.ABA_FRETES_HIST, CONFIG.ABA_SINCRONIZACOES].every(function (n) { return !!ss.getSheetByName(n); });

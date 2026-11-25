@@ -144,6 +144,7 @@
   function recarregarTela() {
     if ((viewAtual === 'frete' || viewAtual === 'dossie') && window.SRFrete) SRFrete.recarregarAtual();
     else if (viewAtual === 'terceiro' && window.SRTerceiro) SRTerceiro.recarregar();
+    else if (viewAtual === 'motoboy' && window.SRMotoboy) SRMotoboy.recarregar();
   }
   $('btnImportar').addEventListener('click', function () { irPara('importar'); });
   $('btnHistorico').addEventListener('click', function () { irPara('historico'); });

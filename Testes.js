@@ -464,9 +464,67 @@ function testarRegras() {
   igual('motoboy: pedido em outro manifesto diz qual', cruzM.entregas[1].manifestosFrete, [900050]);
   igual('motoboy: custo, tarifa e a abaixo do mínimo de R$ 55', [cruzM.entregas[0].custo, cruzM.entregas[0].situacaoTarifa, cruzM.entregas[2].situacaoTarifa], [55, 'NA_TABELA', 'MOTOBOY_ABAIXO_DO_MINIMO']);
   igual('motoboy: manifesto soma o frete pago e compara com o Adicional manual do Santri', [cruzM.manifestos[0].valorPago, cruzM.manifestos[0].adicionalManual, cruzM.manifestos[0].diferencaSantri, cruzM.manifestos[0].comFrete, cruzM.manifestos[0].outroManifesto], [110, 165, -55, 2, 1]);
-  igual('motoboy: adicional contra o frete dos pedidos (150): 165 é pago a mais em R$ 15', [cruzM.manifestos[0].frete, cruzM.manifestos[0].tabela, cruzM.manifestos[0].comparativo, cruzM.manifestos[0].diferencaAdicional, cruzM.resumo.aMais, cruzM.resumo.qtdAMais], [undefined, 150, 'PAGO_A_MAIS', 15, 15, 1]);
+  // base guardada: gravar, voltar e juntar
+  var metaM = { quando: '25/11/2026 10:00:00', usuario: 'a@b', arquivo: 'm.ods' };
+  var gravM = linhasMotoboyDoRelatorio(relM, metaM);
+  igual('motoboy base: uma linha por entrega do relatório, com chave manifesto|entrega', [gravM.length, gravM[0].chave, gravM[0].pedido, gravM[0].adicionalManual], [3, '900001|1001', '6696744', 165]);
+  var voltaM = cruzarMotoboyComFrete(relatorioDeLinhasMotoboy(gravM), frM);
+  igual('motoboy base: gravar e voltar dá o mesmo cruzamento', [voltaM.resumo.entregas, voltaM.resumo.comFrete, voltaM.manifestos[0].comparativo, voltaM.entregas[0].peso], [cruzM.resumo.entregas, cruzM.resumo.comFrete, cruzM.manifestos[0].comparativo, cruzM.entregas[0].peso]);
+  var semEntM = linhasMotoboyDoRelatorio({ manifestos: [relM.manifestos[0]], entregas: [] }, metaM);
+  igual('motoboy base: manifesto sem entregas guarda uma linha de pedido vazio e volta sem entrega', [semEntM.length, semEntM[0].chave, relatorioDeLinhasMotoboy(semEntM).manifestos.length, relatorioDeLinhasMotoboy(semEntM).entregas.length], [1, '900001|0', 1, 0]);
+  var m1 = mesclarMotoboy([], gravM);
+  igual('motoboy base: primeira importação é tudo novo', [m1.resumo.novos, m1.resumo.atualizados, m1.resumo.iguais, m1.mudou, m1.finais.length], [1, 0, 0, true, 3]);
+  var m2 = mesclarMotoboy(gravM, linhasMotoboyDoRelatorio(relM, { quando: '26/11/2026 09:00:00', usuario: 'c@d', arquivo: 'outro.ods' }));
+  igual('motoboy base: reimportar o mesmo manifesto não muda nada e mantém a importação original', [m2.resumo.iguais, m2.mudou, m2.finais[0].arquivo], [1, false, 'm.ods']);
+  var relAlt = JSON.parse(JSON.stringify(relM)); relAlt.manifestos[0].adicionalManual = 200; relAlt.manifestos[0].status = 'Baixado';
+  var m3 = mesclarMotoboy(gravM, linhasMotoboyDoRelatorio(relAlt, { quando: '26/11/2026 09:00:00', usuario: 'c@d', arquivo: 'outro.ods' }));
+  igual('motoboy base: manifesto que mudou no Santri substitui as linhas antigas', [m3.resumo.atualizados, m3.mudou, m3.finais.length, m3.finais[0].adicionalManual, m3.finais[0].arquivo], [1, true, 3, 200, 'outro.ods']);
+  var m4 = mesclarMotoboy(gravM, linhasMotoboyDoRelatorio({ manifestos: [Object.assign({}, relM.manifestos[0], { manifesto: 900009 })], entregas: [] }, metaM));
+  igual('motoboy base: manifesto de outro período é somado e o antigo continua', [m4.resumo.novos, m4.finais.length], [1, 4]);
+  // frete cobrado do cliente (Relação de fretes sobre vendas)
+  var linFV = [
+    ['Santri', '', 'Emitido em 25/11/2026 11:51:01'], ['Relação de Fretes sobre Vendas'],
+    ['Tipo', 'Id', 'Cliente', 'Nome', 'Dt.receb.', 'Vlr.líq.pedido', 'Tipo frete', 'Vlr. frete', '%Frete', '%Frete CIF', 'Vendedor', 'Empresa'],
+    ['PED', '6.696.744', '1', 'HOSPITAL', '17/11/2026', '2.200,00', 'FOB', '60,00', '2,73', '', 'FULANO', 'SIA'],
+    ['PED', '6696728', '2', 'CLIENTE B', '17/11/2026', '900,00', 'FOB', '0,00', '0', '', 'FULANO', 'SIA'],
+    ['DEV', '531.531', '3', 'DEVOLUCAO', '18/11/2026', '10,00', 'FOB', '5,00', '', '', 'X', 'SIA'],
+    ['Filtros selecionados'], ['Data de recebimento de 01/11/2026 até 25/11/2026'], ['Omitir pedidos sem frete']
+  ].map(function (l, i) { l.linha = i + 1; return l; });
+  var relFV = interpretarFretesSobreVendas(linFV);
+  igual('frete cobrado: lê só pedidos (PED), normaliza o número e pega período e "omitir sem frete"', [ehRelatorioFreteVendas(linFV), relFV.pedidos.length, relFV.devolucoes, relFV.pedidos[0].pedido, relFV.pedidos[0].valorFrete, relFV.pedidos[0].data, relFV.periodo, relFV.omitiuSemFrete, relFV.emitido],
+    [true, 2, 1, '6696744', 60, '2026-11-17', { de: '2026-11-01', ate: '2026-11-25' }, true, '25/11/2026 11:51:01']);
+  igual('frete cobrado: o relatório de manifestos não é confundido com ele', ehRelatorioFreteVendas(linMoto), false);
+  var vFV = indexarFreteVendas(linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' }), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true }]);
+  igual('frete cobrado: cobrado, frete zero, fora do relatório coberto, perto do início do período e sem base',
+    [cobrancaDoPedido('6696744', '2026-11-17', vFV).status, cobrancaDoPedido('6696728', '2026-11-17', vFV).status, cobrancaDoPedido('999', '2026-11-20', vFV).status, cobrancaDoPedido('999', '2026-11-05', vFV).status, cobrancaDoPedido('999', '2026-10-20', vFV).status, cobrancaDoPedido('1', '2026-11-20', null).status],
+    ['COBRADO', 'NAO_COBRADO', 'NAO_COBRADO', 'SEM_DADO', 'SEM_DADO', 'SEM_BASE']);
+  var fvGrav = linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' });
+  var mFV = mesclarFreteVendas(fvGrav, linhasFreteVendas({ pedidos: [Object.assign({}, relFV.pedidos[0], { valorFrete: 70 }), relFV.pedidos[1], { pedido: '777', data: '2026-11-19', cliente: 'Z', valorPedido: 1, tipoFrete: 'FOB', valorFrete: 10, pct: 1, vendedor: '', empresa: 'SIA' }] }, { quando: 'q2', usuario: 'u', arquivo: 'b' }));
+  igual('frete cobrado: reimportar substitui o pedido que mudou, mantém o igual e soma o novo', [mFV.resumo.atualizados, mFV.resumo.iguais, mFV.resumo.novos, mFV.finais.length, mFV.finais.filter(function (l) { return l.chave === '6696744'; })[0].valorFrete], [1, 1, 1, 3, 70]);
+  // margem: pedido 6696744 (cobrado 60) pago 55; 6696728 sem frete cobrado e pago 40; 6696999 cobrado e sem lançamento
+  var relMg = { manifestos: [{ manifesto: 900001, data: '2026-11-17', cadastro: '17/11/2026 10:00:00', status: 'Baixado', codMotorista: '125577', motorista: 'MOTOBOY', veiculo: 'X', adicionalManual: 95, qtdEntregas: 3, qtdEnderecos: 3 }],
+    entregas: ['6696744', '6696728', '6696999'].map(function (p, i) { return { entrega: String(i), manifesto: 900001, data: '2026-11-17', motorista: 'MOTOBOY', pedido: p, pedidoTexto: p, cliente: 'C' + i, peso: 1, bairro: 'ASA SUL', cidade: 'BRASILIA' }; }) };
+  var frMg = [{ manifesto: 900001, pedido: '6696744', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, motorista: 'MOTOBOY', linhaOrigem: 1, situacao: 'Ativo' },
+    { manifesto: 900001, pedido: '6696728', data: '2026-11-17', tipo: 'ENTREGA', custo: 40, valor: 40, motorista: 'MOTOBOY', linhaOrigem: 2, situacao: 'Ativo' }];
+  var vMg = indexarFreteVendas(fvGrav.concat(linhasFreteVendas({ pedidos: [{ pedido: '6696999', data: '2026-11-17', cliente: 'D', valorPedido: 1, tipoFrete: 'FOB', valorFrete: 60, pct: 1, vendedor: '', empresa: 'SIA' }] }, { quando: 'q', usuario: 'u', arquivo: 'a' })), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true }]);
+  var cMg = cruzarMotoboyComFrete(relMg, frMg, vMg);
+  igual('frete cobrado: cobrança, frete pago e margem por pedido', cMg.entregas.map(function (e) { return [e.cobranca, e.freteCobrado, e.fretePago, e.margem].join('/'); }), ['COBRADO/60/55/5', 'NAO_COBRADO/0/40/-40', 'COBRADO/60//']);
+  igual('frete cobrado: resumo da margem e dos pontos de auditoria', [cMg.resumo.vendasBase, cMg.resumo.margemQtd, cMg.resumo.margemTotal, cMg.resumo.qtdPagoSemCobrar, cMg.resumo.valorPagoSemCobrar, cMg.resumo.qtdPagoAcima, cMg.resumo.qtdCobradoSemFrete, cMg.resumo.valorCobradoSemFrete], [true, 2, -35, 1, 40, 0, 1, 60]);
+  igual('frete cobrado: sem a base importada nada é afirmado', [cruzarMotoboyComFrete(relMg, frMg, null).resumo.vendasBase, cruzarMotoboyComFrete(relMg, frMg, null).entregas[0].cobranca, cruzarMotoboyComFrete(relMg, frMg, null).entregas[0].margem], [false, 'SEM_BASE', null]);
+  igual('motoboy: frete do manifesto só conta pedidos do Santri (95); o pedido 6611111 fica à parte (55) e o adicional 165 é pago a mais em R$ 70', [cruzM.manifestos[0].tabela, cruzM.manifestos[0].linhasExtras, cruzM.manifestos[0].valorExtras, cruzM.manifestos[0].comparativo, cruzM.manifestos[0].diferencaAdicional, cruzM.resumo.aMais, cruzM.resumo.qtdAMais], [95, 1, 55, 'PAGO_A_MAIS', 70, 70, 1]);
+  // caso real: o manifesto tem 2 pedidos no Santri (adicional 110) e a planilha lançou outro pedido (tonelada) nele
+  var relR = { manifestos: [{ manifesto: 174439, data: '2026-10-21', cadastro: '21/10/2026 10:39:05', status: 'Baixado', codMotorista: '453504', motorista: 'PONTO CERTO', veiculo: 'TUY8A00', adicionalManual: 110, qtdEntregas: 2, qtdEnderecos: 2, pesoProdutos: 3.6 }],
+    entregas: [6672595, 6675987].map(function (p) { return { entrega: 'e' + p, manifesto: 174439, data: '2026-10-21', motorista: 'PONTO CERTO', pedido: String(p), pedidoTexto: String(p), cliente: 'X', peso: 1, bairro: 'ASA SUL', cidade: 'BRASILIA' }; }) };
+  var frR = [{ manifesto: 174439, pedido: '6676317', data: '2026-10-21', tipo: 'TONELADA', peso: 10961, custo: 110, valor: 1205.71, valorPago: 1200, motorista: 'Joao Duarte', linhaOrigem: 11136, situacao: 'Ativo' }];
+  var cruzR = cruzarMotoboyComFrete(relR, frR);
+  igual('motoboy: pedido de outro tipo lançado no manifesto não vira frete dos pedidos do Santri',
+    [cruzR.entregas.map(function (e) { return e.status; }), cruzR.manifestos[0].naPlanilha, cruzR.manifestos[0].tabela, cruzR.manifestos[0].comparativo, cruzR.manifestos[0].valorExtras, cruzR.manifestos[0].pedidosForaDoSantri], [['SEM_FRETE', 'SEM_FRETE'], false, 0, 'SEM_FRETE', 1205.71, ['6676317']]);
+  var frR2 = frR.concat([6672595, 6675987].map(function (p, i) { return { manifesto: 174439, pedido: String(p), data: '2026-10-21', tipo: 'ENTREGA', custo: 60, valor: 60, valorPago: null, motorista: 'MOTOBOY', linhaOrigem: 20 + i, situacao: 'Ativo' }; }));
+  var cruzR2 = cruzarMotoboyComFrete(relR, frR2);
+  igual('motoboy: com os dois pedidos lançados (60 cada) e adicional 110, o manifesto fica a menos em R$ 10 e o pedido extra aparece à parte',
+    [cruzR2.entregas.map(function (e) { return e.status; }), cruzR2.manifestos[0].tabela, cruzR2.manifestos[0].comparativo, cruzR2.manifestos[0].diferencaAdicional, cruzR2.manifestos[0].linhasExtras], [['COM_FRETE', 'COM_FRETE'], 120, 'PAGO_A_MENOS', -10, 1]);
   igual('motoboy: comparativo cobre confere, arredondamento, a menos, sem adicional e sem frete',
-    [compararAdicionalComFrete_(110, 110).codigo, compararAdicionalComFrete_(115, 110).codigo, compararAdicionalComFrete_(100, 110).codigo, compararAdicionalComFrete_(80, 110).codigo, compararAdicionalComFrete_(80, 110).diferenca,
+    [compararAdicionalComFrete_(110, 110).codigo, compararAdicionalComFrete_(110.5, 110).codigo, compararAdicionalComFrete_(109.2, 110).codigo, compararAdicionalComFrete_(80, 110).codigo, compararAdicionalComFrete_(80, 110).diferenca,
      compararAdicionalComFrete_(null, 110).codigo, compararAdicionalComFrete_(110, null).codigo, compararAdicionalComFrete_(null, null).codigo],
     ['CONFERE', 'ARREDONDAMENTO', 'ARREDONDAMENTO', 'PAGO_A_MENOS', -30, 'SEM_ADICIONAL', 'SEM_FRETE', 'SEM_DADOS']);
   igual('motoboy: só na planilha traz o pedido do manifesto fora das entregas e o motoboy do período, sem linha removida nem outro motorista',
