@@ -457,10 +457,18 @@ function testarRegras() {
     { manifesto: 900001, pedido: '6644444', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, valorPago: null, motorista: 'MOTOBOY', linhaOrigem: 16, situacao: 'Removido' }
   ];
   var cruzM = cruzarMotoboyComFrete(relM, frM);
+  var linAg = linMoto.slice(0, 5).concat([['1005', '501', '275.037 - HOSPITAL', 'Retorno Total', '6.696.744', '0,5', 'NORTE', 'SETOR SHLN', 'ASA NORTE', 'BRASILIA', 'DF']]).map(function (l, i) { l.linha = i + 1; return l; });
+  var cruzAg = cruzarMotoboyComFrete(interpretarEntregasMotoboy(linAg), []);
+  igual('motoboy: partes do mesmo pedido viram uma linha só, com peso somado e retorno sinalizado', [cruzAg.entregas.length, cruzAg.resumo.linhasSantri, cruzAg.entregas[0].linhasSantri, cruzAg.entregas[0].peso, cruzAg.entregas[0].temRetorno, cruzAg.resumo.comRetorno], [1, 2, 2, 20.17, true, 1]);
   igual('motoboy: com frete, em outro manifesto e sem frete', cruzM.entregas.map(function (e) { return e.status; }), ['COM_FRETE', 'OUTRO_MANIFESTO', 'COM_FRETE']);
   igual('motoboy: pedido em outro manifesto diz qual', cruzM.entregas[1].manifestosFrete, [900050]);
   igual('motoboy: custo, tarifa e a abaixo do mínimo de R$ 55', [cruzM.entregas[0].custo, cruzM.entregas[0].situacaoTarifa, cruzM.entregas[2].situacaoTarifa], [55, 'NA_TABELA', 'MOTOBOY_ABAIXO_DO_MINIMO']);
   igual('motoboy: manifesto soma o frete pago e compara com o Adicional manual do Santri', [cruzM.manifestos[0].valorPago, cruzM.manifestos[0].adicionalManual, cruzM.manifestos[0].diferencaSantri, cruzM.manifestos[0].comFrete, cruzM.manifestos[0].outroManifesto], [110, 165, -55, 2, 1]);
+  igual('motoboy: adicional contra o frete dos pedidos (150): 165 é pago a mais em R$ 15', [cruzM.manifestos[0].frete, cruzM.manifestos[0].tabela, cruzM.manifestos[0].comparativo, cruzM.manifestos[0].diferencaAdicional, cruzM.resumo.aMais, cruzM.resumo.qtdAMais], [undefined, 150, 'PAGO_A_MAIS', 15, 15, 1]);
+  igual('motoboy: comparativo cobre confere, arredondamento, a menos, sem adicional e sem frete',
+    [compararAdicionalComFrete_(110, 110).codigo, compararAdicionalComFrete_(115, 110).codigo, compararAdicionalComFrete_(100, 110).codigo, compararAdicionalComFrete_(80, 110).codigo, compararAdicionalComFrete_(80, 110).diferenca,
+     compararAdicionalComFrete_(null, 110).codigo, compararAdicionalComFrete_(110, null).codigo, compararAdicionalComFrete_(null, null).codigo],
+    ['CONFERE', 'ARREDONDAMENTO', 'ARREDONDAMENTO', 'PAGO_A_MENOS', -30, 'SEM_ADICIONAL', 'SEM_FRETE', 'SEM_DADOS']);
   igual('motoboy: só na planilha traz o pedido do manifesto fora das entregas e o motoboy do período, sem linha removida nem outro motorista',
     cruzM.soNaPlanilha.map(function (x) { return x.pedido; }), ['6611111', '6622222']);
   igual('motoboy: resumo e agrupamento por local', [cruzM.resumo.entregas, cruzM.resumo.comFrete, cruzM.resumo.outroManifesto, cruzM.locais[0].local, cruzM.locais[0].entregas], [3, 2, 1, 'ASA NORTE · BRASILIA', 2]);

@@ -22,6 +22,13 @@
   .mb-tab td.sub small { display: block; color: var(--texto-3); font-size: var(--fs-xs); }
   .mb-tab tr.sem td:first-child { box-shadow: inset 3px 0 0 var(--erro); }
   .mb-tab tr.outro td:first-child { box-shadow: inset 3px 0 0 var(--aviso); }
+  .mb-tab tr.clicavel { cursor: pointer; }
+  .mb-tab tr.clicavel:focus-visible td { background: var(--primaria-suave); }
+  .mb-det { display: grid; gap: var(--e-4); }
+  .mb-det h3 { margin: 0 0 var(--e-2); font-size: var(--fs-sm); color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; }
+  .mb-det dl { display: grid; grid-template-columns: minmax(110px, 36%) 1fr; gap: 6px var(--e-3); margin: 0; font-size: var(--fs-sm); }
+  .mb-det dt { color: var(--texto-3); }
+  .mb-det dd { margin: 0; overflow-wrap: anywhere; }
   #viewMotoboy.larga { max-width: none; }
 </style>
 <script>
@@ -51,19 +58,19 @@
   // ── colunas de cada visão ──────────────────────────────────────────────────
   var COLUNAS = {
     entregas: [
-      { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
-      { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
-      { id: 'pedido', nome: 'Pedido', v: function (r) { return Number(r.pedido) || r.pedido; }, t: function (r) { return r.pedidoTexto || r.pedido; }, cls: 'nw' },
-      { id: 'cliente', nome: 'Cliente', v: function (r) { return r.cliente; }, t: function (r) { return r.cliente; } },
-      { id: 'local', nome: 'Local de entrega', v: function (r) { return localTxt(r); }, tn: function (r) { var c = h('td', { class: 'sub' }, [localTxt(r), r.logradouro ? h('small', {}, enderecoTxt(r)) : null]); return c; } },
+      { enx: true, id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
+      { enx: true, id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
+      { enx: true, id: 'pedido', nome: 'Pedido', v: function (r) { return Number(r.pedido) || r.pedido; }, tn: function (r) { return h('td', { class: 'nw sub' }, [r.pedidoTexto || r.pedido, r.linhasSantri > 1 ? h('small', {}, r.linhasSantri + ' partes no Santri') : null]); } },
+      { enx: true, id: 'cliente', nome: 'Cliente', v: function (r) { return r.cliente; }, t: function (r) { return r.cliente; } },
+      { enx: true, id: 'local', nome: 'Local de entrega', v: function (r) { return localTxt(r); }, tn: function (r) { return h('td', {}, localTxt(r)); } },
       { id: 'rota', nome: 'Rota', v: function (r) { return r.rota; }, t: function (r) { return r.rota || '—'; }, cls: 'nw' },
       { id: 'peso', nome: 'Peso (kg)', v: function (r) { return r.peso; }, t: function (r) { return num(r.peso, 2); }, cls: 'dir', num: true },
-      { id: 'status', nome: 'Frete lançado?', v: function (r) { return r.rotuloStatus; }, tn: function (r) {
+      { enx: true, id: 'status', nome: 'Frete lançado?', v: function (r) { return r.rotuloStatus; }, tn: function (r) {
         var c = h('td', { class: 'sub' }, [h('span', { class: 'selo ' + NIVEL_STATUS[r.status], title: AJUDA_STATUS[r.status] }, r.rotuloStatus)]);
         if (r.status === 'OUTRO_MANIFESTO') c.appendChild(h('small', {}, 'manifesto ' + r.manifestosFrete.join(', ')));
         else if (r.repetido) c.appendChild(h('small', {}, 'pedido repetido na planilha'));
         return c; } },
-      { id: 'custo', nome: 'Custo do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { enx: true, id: 'custo', nome: 'Frete do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
       { id: 'tipo', nome: 'Tipo', v: function (r) { return r.tipo; }, t: function (r) { return r.tipo || '—'; }, cls: 'nw' },
       { id: 'tarifa', nome: 'Tarifa', v: function (r) { return r.rotuloTarifa; }, tn: function (r) { return h('td', { class: 'nw' }, r.rotuloTarifa ? h('span', { class: 'selo ' + (r.nivelTarifa === 'erro' ? 'erro' : r.nivelTarifa === 'aviso' ? 'aviso' : r.nivelTarifa === 'ok' ? 'ok' : 'neutro') }, r.rotuloTarifa) : '—'); } },
       { id: 'motorista', nome: 'Motorista no Santri', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista; }, cls: 'fraco' },
@@ -83,17 +90,18 @@
       { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
       { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
       { id: 'motorista', nome: 'Motorista', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista + ' (' + r.codMotorista + ')'; } },
-      { id: 'status', nome: 'Status no Santri', v: function (r) { return r.status; }, t: function (r) { return r.status || '—'; } },
-      { id: 'entregasSantri', nome: 'Entregas', v: function (r) { return r.entregasSantri; }, t: function (r) { return r.entregasSantri; }, cls: 'dir', num: true },
-      { id: 'comFrete', nome: 'Com frete', v: function (r) { return r.comFrete; }, t: function (r) { return r.comFrete; }, cls: 'dir', num: true },
-      { id: 'semFrete', nome: 'Sem frete', v: function (r) { return r.semFrete + r.outroManifesto; }, tn: function (r) { return h('td', { class: 'dir sub' }, [String(r.semFrete), r.outroManifesto ? h('small', {}, '+ ' + r.outroManifesto + ' em outro manifesto') : null]); }, num: true },
-      { id: 'naPlanilha', nome: 'Na planilha?', v: function (r) { return r.naPlanilha ? 1 : 0; }, tn: function (r) { return h('td', { class: 'nw' }, h('span', { class: 'selo ' + (r.naPlanilha ? 'ok' : 'erro') }, r.naPlanilha ? 'Sim · ' + r.pedidosPlanilha + ' pedido(s)' : 'Não')); } },
-      { id: 'tabela', nome: 'Soma da tabela', v: function (r) { return r.naPlanilha ? r.tabela : null; }, t: function (r) { return r.naPlanilha ? SR.moeda(r.tabela) : '—'; }, cls: 'dir', num: true },
-      { id: 'valorPago', nome: 'Frete pago', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
+      { id: 'entregasSantri', nome: 'Entregas', v: function (r) { return r.entregasSantri; }, tn: function (r) { return h('td', { class: 'dir sub' }, [String(r.entregasSantri), h('small', {}, r.comFrete + ' com frete' + (r.semFrete + r.outroManifesto ? ' · ' + (r.semFrete + r.outroManifesto) + ' sem' : ''))]); }, num: true },
+      { id: 'frete', nome: 'Frete dos pedidos (planilha)', v: function (r) { return r.naPlanilha ? r.tabela : null; }, t: function (r) { return r.naPlanilha ? SR.moeda(r.tabela) : '—'; }, cls: 'dir', num: true },
       { id: 'adicionalManual', nome: 'Adicional manual (Santri)', v: function (r) { return r.adicionalManual; }, t: function (r) { return r.adicionalManual === null ? '—' : SR.moeda(r.adicionalManual); }, cls: 'dir', num: true },
-      { id: 'diferenca', nome: 'Pago − Santri', v: function (r) { return r.diferencaSantri; }, tn: function (r) {
-        var d = r.diferencaSantri;
-        return h('td', { class: 'dir' + (d !== null && Math.abs(d) > 0.01 ? ' pos' : ''), style: d !== null && Math.abs(d) > 0.01 ? 'color: var(--erro); font-weight: 600' : '' }, d === null ? '—' : SR.moeda(d)); }, num: true }
+      { id: 'diferenca', nome: 'Adicional − frete', v: function (r) { return r.diferencaAdicional; }, tn: function (r) {
+        var d = r.diferencaAdicional, cor = r.comparativo === 'PAGO_A_MAIS' ? 'var(--erro)' : r.comparativo === 'PAGO_A_MENOS' ? 'var(--aviso)' : '';
+        return h('td', { class: 'dir', style: cor ? 'color: ' + cor + '; font-weight: 600' : '' }, d === null ? '—' : (d > 0 ? '+ ' : d < 0 ? '− ' : '') + SR.moeda(Math.abs(d))); }, num: true },
+      { id: 'veredito', nome: 'Resultado', v: function (r) { return r.rotuloComparativo; }, tn: function (r) { return h('td', { class: 'nw' }, h('span', { class: 'selo ' + (r.nivelComparativo === 'neutro' ? 'neutro' : r.nivelComparativo), title: AJUDA_COMP[r.comparativo] }, r.rotuloComparativo)); } },
+      { id: 'valorPago', nome: 'Valor pago (planilha)', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
+      { id: 'pagoSantri', nome: 'Pago − Adicional', v: function (r) { return r.diferencaSantri; }, tn: function (r) {
+        var d = r.diferencaSantri, f = d !== null && Math.abs(d) > 0.01;
+        return h('td', { class: 'dir', style: f ? 'color: var(--erro); font-weight: 600' : '' }, d === null ? '—' : (d > 0 ? '+ ' : d < 0 ? '− ' : '') + SR.moeda(Math.abs(d))); }, num: true },
+      { id: 'status', nome: 'Status no Santri', v: function (r) { return r.status; }, t: function (r) { return r.status || '—'; }, cls: 'fraco' }
     ],
     soNaPlanilha: [
       { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
@@ -101,17 +109,36 @@
       { id: 'pedido', nome: 'Pedido', v: function (r) { return Number(r.pedido) || r.pedido; }, t: function (r) { return r.pedido; }, cls: 'nw' },
       { id: 'motorista', nome: 'Motorista (planilha)', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista || '—'; } },
       { id: 'tipo', nome: 'Tipo', v: function (r) { return r.tipo; }, t: function (r) { return r.tipo || '—'; }, cls: 'nw' },
-      { id: 'custo', nome: 'Custo do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { id: 'custo', nome: 'Frete do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
       { id: 'valorPago', nome: 'Valor pago', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
       { id: 'motivoLista', nome: 'Por que aparece aqui', v: function (r) { return r.motivoLista; }, t: function (r) { return r.motivoLista; } },
       { id: 'linha', nome: 'Planilha', v: function (r) { return r.linhaOrigem; }, tn: function (r) { return h('td', { class: 'nw' }, linkLinha(r.linhaOrigem)); }, num: true }
     ]
   };
+  var AJUDA_COMP = {
+    CONFERE: 'O Adicional manual do Santri é igual ao frete lançado nos pedidos da planilha.',
+    ARREDONDAMENTO: 'Diferença de poucos reais, dentro da folga de arredondamento da auditoria de frete.',
+    PAGO_A_MAIS: 'O Adicional manual do Santri é maior que o frete dos pedidos na planilha: pagou-se mais do que os pedidos justificam.',
+    PAGO_A_MENOS: 'O Adicional manual do Santri é menor que o frete dos pedidos na planilha: pagou-se menos do que os pedidos indicam.',
+    SEM_ADICIONAL: 'O Santri não tem Adicional manual neste manifesto (talvez ainda não baixado), mas há frete lançado na planilha.',
+    SEM_FRETE: 'Há Adicional manual no Santri, mas nenhum pedido deste manifesto está na planilha de frete.',
+    SEM_DADOS: 'Sem Adicional manual no Santri e sem frete na planilha.'
+  };
+  var CHIPS_MANIFESTOS = [
+    ['todas', 'Todos', function () { return true; }],
+    ['mais', 'Pago a mais', function (r) { return r.comparativo === 'PAGO_A_MAIS'; }],
+    ['menos', 'Pago a menos', function (r) { return r.comparativo === 'PAGO_A_MENOS'; }],
+    ['confere', 'Confere', function (r) { return r.comparativo === 'CONFERE' || r.comparativo === 'ARREDONDAMENTO'; }],
+    ['semadic', 'Sem adicional', function (r) { return r.comparativo === 'SEM_ADICIONAL'; }],
+    ['semfrete', 'Sem frete na planilha', function (r) { return r.comparativo === 'SEM_FRETE' || r.comparativo === 'SEM_DADOS'; }]
+  ];
+  function chipsDaVisao() { return st.visao === 'entregas' ? CHIPS_ENTREGAS : st.visao === 'manifestos' ? CHIPS_MANIFESTOS : null; }
   var CHIPS_ENTREGAS = [
     ['todas', 'Todas', function () { return true; }],
     ['sem', 'Sem frete', function (r) { return r.status === 'SEM_FRETE'; }],
     ['outro', 'Em outro manifesto', function (r) { return r.status === 'OUTRO_MANIFESTO'; }],
     ['com', 'Com frete', function (r) { return r.status === 'COM_FRETE'; }],
+    ['retorno', 'Com retorno', function (r) { return r.temRetorno; }],
     ['abaixo', 'Abaixo do mínimo (R$ 55)', function (r) { return r.situacaoTarifa === 'MOTOBOY_ABAIXO_DO_MINIMO'; }],
     ['nao-moto', 'Planilha não marca MOTOBOY', function (r) { return r.status !== 'SEM_FRETE' && !r.motoboyNaPlanilha; }]
   ];
@@ -122,8 +149,8 @@
   function linhasVisiveis() {
     var base = st.visao === 'entregas' ? st.dados.entregas : st.visao === 'locais' ? st.dados.locais : st.visao === 'manifestos' ? st.dados.manifestos : st.dados.soNaPlanilha;
     var lista = base;
-    if (st.visao === 'entregas' && st.chip !== 'todas') {
-      var f = CHIPS_ENTREGAS.filter(function (c) { return c[0] === st.chip; })[0][2];
+    if (chipsDaVisao() && st.chip !== 'todas') {
+      var f = chipsDaVisao().filter(function (c) { return c[0] === st.chip; })[0][2];
       lista = lista.filter(f);
     }
     var q = normalizar_(st.busca);
@@ -141,7 +168,7 @@
   }
 
   function desenharTabela() {
-    var alvo = limpar($('mbTabela')), lista = linhasVisiveis(), cols = COLUNAS[st.visao];
+    var alvo = limpar($('mbTabela')), lista = linhasVisiveis(), cols = COLUNAS[st.visao].filter(function (c) { return st.visao !== 'entregas' || c.enx; });
     var cab = h('tr', {}, cols.map(function (c) {
       var ord = st.ordem && st.ordem.id === c.id;
       return h('th', { class: c.cls === 'dir' ? 'dir' : '', 'aria-sort': ord ? (st.ordem.dir > 0 ? 'ascending' : 'descending') : 'none' }, h('button', { type: 'button', onclick: function () {
@@ -150,7 +177,9 @@
     }));
     var visiveis = lista.slice(0, st.limite);
     var corpo = h('tbody', {}, visiveis.map(function (r) {
-      return h('tr', { class: st.visao === 'entregas' ? (r.status === 'SEM_FRETE' ? 'sem' : r.status === 'OUTRO_MANIFESTO' ? 'outro' : '') : '' }, cols.map(function (c) {
+      var abre = st.visao === 'entregas' ? function () { detalhe(r); } : null;
+      return h('tr', { class: st.visao === 'entregas' ? (r.status === 'SEM_FRETE' ? 'sem' : r.status === 'OUTRO_MANIFESTO' ? 'outro' : '') + ' clicavel' : '', tabindex: abre ? '0' : null, role: abre ? 'button' : null, 'aria-label': abre ? 'Ver detalhes do pedido ' + r.pedido : null,
+        onclick: abre, onkeydown: abre ? function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abre(); } } : null }, cols.map(function (c) {
         if (c.tn) return c.tn(r);
         return h('td', { class: c.cls || '' }, c.t(r));
       }));
@@ -165,18 +194,18 @@
 
   function desenharChips() {
     var alvo = limpar($('mbChips'));
-    if (st.visao !== 'entregas') return;
-    CHIPS_ENTREGAS.forEach(function (c) {
-      var n = st.dados.entregas.filter(c[2]).length;
+    if (!chipsDaVisao()) return;
+    chipsDaVisao().forEach(function (c) {
+      var n = (st.visao === 'entregas' ? st.dados.entregas : st.dados.manifestos).filter(c[2]).length;
       alvo.appendChild(h('button', { type: 'button', class: 'mb-chip', 'aria-pressed': String(st.chip === c[0]), onclick: function () { st.chip = c[0]; st.limite = 300; desenharChips(); desenharTabela(); } }, c[1] + ' · ' + SR.inteiro(n)));
     });
   }
 
-  var TITULO_VISAO = { entregas: 'Entregas', locais: 'Por local', manifestos: 'Por manifesto', soNaPlanilha: 'Só na planilha' };
+  var TITULO_VISAO = { entregas: 'Pedidos', locais: 'Por local', manifestos: 'Comparativo por manifesto', soNaPlanilha: 'Só na planilha' };
   var EXPLICA_VISAO = {
-    entregas: 'Uma linha por entrega dos motoboys no Santri. A coluna "Frete lançado?" diz se o pedido está na planilha de frete.',
+    entregas: 'Uma linha por pedido de cada manifesto dos motoboys (o Santri divide um pedido em partes, uma por local de estoque; aqui elas ficam juntas no detalhe). A coluna "Frete lançado?" diz se o pedido está na planilha de frete.',
     locais: 'As entregas agrupadas por bairro e cidade, com quantas têm frete lançado e o custo lançado.',
-    manifestos: 'Uma linha por manifesto de motoboy: entregas, frete lançado, frete pago na planilha e o Adicional manual do Santri.',
+    manifestos: 'Compara, por manifesto, o frete lançado nos pedidos da planilha com o Adicional manual do Santri. Adicional − frete positivo = pago a mais; negativo = pago a menos. À direita, o Valor pago da planilha contra o Adicional.',
     soNaPlanilha: 'Pedidos que estão na planilha de frete como motoboy (ou em manifesto de motoboy) mas não aparecem nas entregas do Santri do arquivo. Pode ser pedido de manifesto que ficou fora do arquivo.'
   };
 
@@ -185,7 +214,7 @@
     ['entregas', 'locais', 'manifestos', 'soNaPlanilha'].forEach(function (k) {
       var n = k === 'entregas' ? d.entregas.length : k === 'locais' ? d.locais.length : k === 'manifestos' ? d.manifestos.length : d.soNaPlanilha.length;
       alvo.appendChild(h('button', { type: 'button', class: 'modo', 'aria-pressed': String(st.visao === k), onclick: function () {
-        st.visao = k; st.ordem = null; st.limite = 300; desenharVisoes(); desenharChips(); desenharTabela(); $('mbExplica').textContent = EXPLICA_VISAO[k];
+        st.visao = k; st.chip = 'todas'; st.ordem = null; st.limite = 300; desenharVisoes(); desenharChips(); desenharTabela(); $('mbExplica').textContent = EXPLICA_VISAO[k];
       } }, TITULO_VISAO[k] + ' · ' + SR.inteiro(n)));
     });
     $('mbExplica').textContent = EXPLICA_VISAO[st.visao];
@@ -194,13 +223,15 @@
   function desenharResumo() {
     var d = st.dados, r = d.resumo, alvo = limpar($('mbIndicadores'));
     var pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0;
-    alvo.appendChild(indicador('Entregas dos motoboys', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.plural(r.locais, 'local', 'locais')));
+    alvo.appendChild(indicador('Pedidos dos motoboys', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.inteiro(r.linhasSantri) + ' linhas no Santri · ' + SR.plural(r.locais, 'local', 'locais')));
     alvo.appendChild(indicador('Com frete lançado', SR.inteiro(r.comFrete), pct + '% das entregas', r.comFrete === r.entregas ? 'ok' : ''));
     alvo.appendChild(indicador('Sem frete na planilha', SR.inteiro(r.semFrete), r.semFrete ? 'pedidos para lançar' : 'nenhum', r.semFrete ? 'erro' : 'ok'));
     alvo.appendChild(indicador('Frete em outro manifesto', SR.inteiro(r.outroManifesto), r.outroManifesto ? 'confira o número do manifesto' : 'nenhum', r.outroManifesto ? 'aviso' : 'ok'));
     alvo.appendChild(indicador('Só na planilha', SR.inteiro(r.soNaPlanilha), 'sem entrega no Santri', r.soNaPlanilha ? 'aviso' : 'ok'));
     alvo.appendChild(indicador('Custo lançado nos pedidos', SR.moeda(r.custoLancado), 'soma do "Custo por" dos pedidos com frete'));
     alvo.appendChild(indicador('Frete pago (planilha)', SR.moeda(r.valorPago), r.manifestosSemPlanilha ? r.manifestosSemPlanilha + ' manifesto(s) sem nada na planilha' : 'todos os manifestos estão na planilha', r.manifestosSemPlanilha ? 'aviso' : ''));
+    alvo.appendChild(indicador('Pago a mais', SR.moeda(r.aMais), SR.plural(r.qtdAMais, 'manifesto', 'manifestos') + ' com adicional acima do frete', r.qtdAMais ? 'erro' : 'ok'));
+    alvo.appendChild(indicador('Pago a menos', SR.moeda(Math.abs(r.aMenos)), SR.plural(r.qtdAMenos, 'manifesto', 'manifestos') + ' com adicional abaixo do frete', r.qtdAMenos ? 'aviso' : 'ok'));
     alvo.appendChild(indicador('Adicional manual (Santri)', SR.moeda(r.adicionalManual), 'o que o Santri tem como valor dos manifestos'));
   }
 
@@ -240,6 +271,31 @@
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy-' + st.visao + '.csv';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     SR.toast(lista.length + ' linhas exportadas.');
+  }
+
+  // ── detalhe de uma entrega (painel lateral) ───────────────────────────────
+  function bloco(titulo, pares) {
+    var dl = h('dl', {}, []);
+    pares.forEach(function (p) { if (p[1] === null || p[1] === undefined || p[1] === '' || p[1] === '—') return; dl.appendChild(h('dt', {}, p[0])); dl.appendChild(h('dd', {}, p[1])); });
+    return h('div', {}, [h('h3', {}, titulo), dl]);
+  }
+  function detalhe(e) {
+    var d = st.dados, mf = d.manifestos.filter(function (m) { return m.manifesto === e.manifesto; })[0];
+    var conta = e.status === 'OUTRO_MANIFESTO' ? 'Lançado no manifesto ' + e.manifestosFrete.join(', ') + ' da planilha' : '';
+    var corpo = h('div', { class: 'mb-det' }, [
+      h('div', {}, [h('span', { class: 'selo ' + NIVEL_STATUS[e.status] }, e.rotuloStatus), ' ', h('span', { class: 'item-meta' }, AJUDA_STATUS[e.status])]),
+      bloco('Entrega', [['Cliente', e.cliente], ['Pedido', e.pedidoTexto || e.pedido], ['Nota(s) fiscal(is)', e.notas.join(', ')], ['Situação', e.temRetorno ? 'Com retorno no Santri' : e.retorno], ['Peso total', e.peso === null ? '' : num(e.peso, 2) + ' kg'], ['Valor dos produtos', e.valorProdutos === null ? '' : SR.moeda(e.valorProdutos)]]),
+      e.linhasSantri > 1 ? bloco('Partes no Santri (' + e.linhasSantri + ')', e.partes.map(function (p) { return [p.entrega + (p.nota ? ' · NF ' + p.nota : ''), [p.origem, p.peso === null ? '' : num(p.peso, 2) + ' kg', p.valorProdutos === null ? '' : SR.moeda(p.valorProdutos), p.retorno].filter(String).join(' · ')]; })) : null,
+      bloco('Local de entrega', [['Endereço', enderecoTxt(e)], ['Bairro', e.bairro], ['Cidade', [e.cidade, e.estado].filter(String).join(' / ')], ['CEP', e.cep], ['Rota', e.rota]]),
+      bloco('Frete na planilha', e.status === 'SEM_FRETE' ? [['Situação', 'Pedido não encontrado na planilha de frete']] : [
+        ['Frete do pedido', e.custo === null ? '' : SR.moeda(e.custo)], ['Tipo', e.tipo], ['Valor da tabela', e.valorTabela === null ? '' : SR.moeda(e.valorTabela)],
+        ['Extra manual', e.extra ? SR.moeda(e.extra) : ''], ['Motivo', e.motivo], ['Tarifa', e.rotuloTarifa], ['Motorista na planilha', e.motoristaPlanilha + (e.motoboyNaPlanilha ? '' : ' (não marcado como MOTOBOY)')],
+        ['Data na planilha', e.dataFrete ? SR.dataBr(e.dataFrete) : ''], ['Manifesto na planilha', conta], ['Linha', e.linhaOrigem ? linkLinha(e.linhaOrigem) : '']]),
+      bloco('Manifesto ' + e.manifesto + ' no Santri', mf ? [['Motorista', mf.motorista + ' (' + mf.codMotorista + ')'], ['Veículo', mf.veiculo], ['Status', mf.status], ['Cadastro', mf.cadastro],
+        ['Entregas', mf.entregasSantri + ' (' + mf.comFrete + ' com frete)'], ['Frete dos pedidos', mf.naPlanilha ? SR.moeda(mf.tabela) : 'nada na planilha'], ['Adicional manual', mf.adicionalManual === null ? '' : SR.moeda(mf.adicionalManual)],
+        ['Comparativo', mf.rotuloComparativo + (mf.diferencaAdicional ? ' (' + (mf.diferencaAdicional > 0 ? '+ ' : '− ') + SR.moeda(Math.abs(mf.diferencaAdicional)) + ')' : '')], ['Valor pago na planilha', mf.valorPago === null ? '' : SR.moeda(mf.valorPago)]] : [])
+    ]);
+    SR.abrirPainel('Pedido ' + (e.pedidoTexto || e.pedido), dataTxt(e.data) + ' · manifesto ' + e.manifesto, [corpo]);
   }
 
   // ── envio do arquivo ───────────────────────────────────────────────────────

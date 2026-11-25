@@ -76,6 +76,7 @@ var CONFIG = {
     arquivoBase64: 20 * 1024 * 1024,
     linhasPorArquivo: 5000,
     diasPorConsulta: 70,
+    diasMotoboy: 120,   // a análise de motoboy aceita arquivos de até este período (contados entre o primeiro e o último manifesto)
     tamanhoTexto: 300
   }
 };

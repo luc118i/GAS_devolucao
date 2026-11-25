@@ -685,7 +685,7 @@ function analisarMotoboy(arquivo) {
     var rel = interpretarEntregasMotoboy(lido.linhas);
     if (!rel.manifestos.length || !rel.entregas.length) return { pronto: true, vazio: true, avisos: rel.avisos, emitido: rel.emitido, outrosManifestos: rel.outrosManifestos, codigos: CONFIG.MOTOBOY.CODIGOS };
     var datas = rel.manifestos.map(function (m) { return m.data; }).sort(), de = somarDias(datas[0], -2), ate = somarDias(datas[datas.length - 1], 2);
-    if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Os manifestos de motoboy do arquivo cobrem mais de ' + CONFIG.LIMITES.diasPorConsulta + ' dias. Exporte um período menor.');
+    if (diasEntre(datas[0], datas[datas.length - 1]) > CONFIG.LIMITES.diasMotoboy) throw new Error('Os manifestos de motoboy do arquivo cobrem mais de ' + CONFIG.LIMITES.diasMotoboy + ' dias. Exporte um período menor.');
     // Manifestos que a planilha de frete usa para os pedidos do arquivo (podem ser outros que não os do Santri).
     var pedidos = {}, manifestos = rel.manifestos.map(function (m) { return m.manifesto; });
     rel.entregas.forEach(function (e) { pedidos[e.pedido] = true; });
