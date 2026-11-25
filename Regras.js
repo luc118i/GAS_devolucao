@@ -350,7 +350,7 @@ function resumirSemanas(manifestos, terceiros, de, ate, comAusentes) {
     }
     g.manifestos.push({
       manifesto: m.manifesto, empresa: m.empresa, cadastro: m.cadastro, baixa: m.baixa, status: m.status, valor: valor === undefined ? null : valor,
-      veiculo: m.veiculo, motorista: m.motorista, enderecos: m.qtdEnderecos, entregas: m.qtdEntregas, valorProdutos: m.valorProdutos,
+      veiculo: m.veiculo, motorista: m.motorista, enderecos: m.qtdEnderecos, entregas: m.qtdEntregas, pesoProdutos: m.pesoProdutos, valorProdutos: m.valorProdutos,
       importacao: m.importacao || '', ultimaImportacao: m.ultimaImportacao || '', arquivo: m.arquivo || '', linhaArquivo: m.linhaArquivo || '',
       importadoEm: m.importadoEm || '', atualizadoEm: m.atualizadoEm || ''
     });

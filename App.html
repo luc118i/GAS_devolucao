@@ -110,7 +110,7 @@
   });
 
   // ── navegação ────────────────────────────────────────────────────────────
-  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', dossie: 'viewDossie', terceiro: 'viewTerceiro', relatorio: 'viewRelatorio' };
+  var VIEWS = { home: 'viewHome', importar: 'viewImportar', historico: 'viewHistorico', notas: 'viewNotas', frete: 'viewFrete', motoboy: 'viewMotoboy', dossie: 'viewDossie', terceiro: 'viewTerceiro', relatorio: 'viewRelatorio' };
   var viewAtual = 'home';
   var temHistorico = !!(window.google && google.script && google.script.history);
   var aoEntrar = {};
@@ -149,6 +149,8 @@
   $('btnHistorico').addEventListener('click', function () { irPara('historico'); });
   $('btnNotas').addEventListener('click', function () { irPara('notas'); });
   $('btnFrete').addEventListener('click', function () { irPara('frete'); });
+  $('btnMotoboy').addEventListener('click', function () { irPara('motoboy'); });
+  $('btnVoltarMotoboy').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarFrete').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarNotas').addEventListener('click', function () { irPara('home'); });
   $('btnVoltarImportar').addEventListener('click', function () { irPara('home'); });
@@ -302,6 +304,7 @@
       iniciarPeriodo(cfg.hoje);
       if (window.SRHome) SRHome.iniciar(cfg);
       if (window.SRFrete) SRFrete.iniciar(cfg);
+      if (window.SRMotoboy) SRMotoboy.iniciar(cfg);
       if (viewAtual === 'notas' && window.SRNotas) SRNotas.recarregar();
       if (viewAtual === 'frete' && window.SRFrete) SRFrete.recarregar();
     }).catch(function (e) {

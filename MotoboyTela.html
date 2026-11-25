@@ -1,0 +1,294 @@
+<style>
+  .mb-cod { display: flex; flex-wrap: wrap; gap: var(--e-2); margin-top: var(--e-2); }
+  .mb-cod .selo { white-space: normal; }
+  .mb-resumo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-5); align-items: center; justify-content: space-between; margin: var(--e-3) 0; font-size: var(--fs-sm); color: var(--texto-2); }
+  .mb-resumo b { color: var(--texto); font-weight: 600; }
+  .mb-chips { display: flex; flex-wrap: wrap; gap: var(--e-2); margin: var(--e-3) 0; }
+  .mb-chip { border: 1px solid var(--borda-forte); background: var(--superficie); color: var(--texto-2); border-radius: var(--r-pilula); padding: 4px 12px; font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+  .mb-chip:hover { color: var(--texto); }
+  .mb-chip[aria-pressed="true"] { background: var(--primaria); border-color: var(--primaria); color: #fff; }
+  .mb-caixa { overflow: auto; max-height: calc(100vh - 250px); min-height: 220px; border: 1px solid var(--borda); border-radius: var(--r-md); background: var(--superficie); }
+  .mb-tab { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-sm); }
+  .mb-tab thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie-2); border-bottom: 1px solid var(--borda-forte); padding: 0; text-align: left; white-space: nowrap; }
+  .mb-tab thead th button { border: 0; background: none; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--texto-3); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; padding: 11px 10px; width: 100%; text-align: inherit; }
+  .mb-tab thead th button:hover { color: var(--texto); }
+  .mb-tab thead th.dir { text-align: right; }
+  .mb-tab thead th .seta { color: var(--primaria); font-size: 11px; }
+  .mb-tab td { padding: 6px 10px; border-top: 1px solid var(--borda); vertical-align: top; }
+  .mb-tab tbody tr:hover td { background: var(--superficie-2); }
+  .mb-tab td.dir { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mb-tab td.nw { white-space: nowrap; }
+  .mb-tab td.fraco { color: var(--texto-3); }
+  .mb-tab td.sub small { display: block; color: var(--texto-3); font-size: var(--fs-xs); }
+  .mb-tab tr.sem td:first-child { box-shadow: inset 3px 0 0 var(--erro); }
+  .mb-tab tr.outro td:first-child { box-shadow: inset 3px 0 0 var(--aviso); }
+  #viewMotoboy.larga { max-width: none; }
+</style>
+<script>
+(function () {
+  'use strict';
+  var $ = SR.$, h = SR.h, limpar = SR.limpar;
+  var LIMITE_BYTES = 15 * 1024 * 1024;
+  var st = { dados: null, visao: 'entregas', chip: 'todas', busca: '', ordem: null, limite: 300, arquivo: null };
+
+  function dataTxt(iso) { return iso ? SR.dataBr(iso).slice(0, 5) : '—'; }
+  function num(n, casas) { return n === null || n === undefined || n === '' ? '—' : Number(n).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas === undefined ? 2 : casas }); }
+  function localTxt(e) { return [e.bairro, e.cidade && e.cidade !== 'BRASILIA' ? e.cidade : ''].filter(String).join(' · ') || e.cidade || '—'; }
+  function enderecoTxt(e) { return [e.logradouro, e.numero, e.complemento].filter(String).join(', '); }
+  var NIVEL_STATUS = { COM_FRETE: 'ok', OUTRO_MANIFESTO: 'aviso', SEM_FRETE: 'erro' };
+  var AJUDA_STATUS = {
+    COM_FRETE: 'O pedido está na planilha de frete, no mesmo manifesto do Santri.',
+    OUTRO_MANIFESTO: 'O pedido está na planilha de frete, mas lançado em outro manifesto (o número está no detalhe).',
+    SEM_FRETE: 'O pedido não está na planilha de frete: o frete desta entrega não foi lançado.'
+  };
+
+  function indicador(rotulo, valor, detalhe, classe) { return h('div', { class: 'indicador ' + (classe || '') }, [h('span', {}, rotulo), h('strong', {}, valor), detalhe ? h('small', {}, detalhe) : null]); }
+  function linkLinha(linha) {
+    var o = st.dados && st.dados.origem;
+    return o && linha ? h('a', { href: o.url + '&range=A' + linha, target: '_blank', rel: 'noopener', title: 'Abrir esta linha na planilha de frete' }, 'linha ' + linha) : (linha ? 'linha ' + linha : '—');
+  }
+
+  // ── colunas de cada visão ──────────────────────────────────────────────────
+  var COLUNAS = {
+    entregas: [
+      { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
+      { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
+      { id: 'pedido', nome: 'Pedido', v: function (r) { return Number(r.pedido) || r.pedido; }, t: function (r) { return r.pedidoTexto || r.pedido; }, cls: 'nw' },
+      { id: 'cliente', nome: 'Cliente', v: function (r) { return r.cliente; }, t: function (r) { return r.cliente; } },
+      { id: 'local', nome: 'Local de entrega', v: function (r) { return localTxt(r); }, tn: function (r) { var c = h('td', { class: 'sub' }, [localTxt(r), r.logradouro ? h('small', {}, enderecoTxt(r)) : null]); return c; } },
+      { id: 'rota', nome: 'Rota', v: function (r) { return r.rota; }, t: function (r) { return r.rota || '—'; }, cls: 'nw' },
+      { id: 'peso', nome: 'Peso (kg)', v: function (r) { return r.peso; }, t: function (r) { return num(r.peso, 2); }, cls: 'dir', num: true },
+      { id: 'status', nome: 'Frete lançado?', v: function (r) { return r.rotuloStatus; }, tn: function (r) {
+        var c = h('td', { class: 'sub' }, [h('span', { class: 'selo ' + NIVEL_STATUS[r.status], title: AJUDA_STATUS[r.status] }, r.rotuloStatus)]);
+        if (r.status === 'OUTRO_MANIFESTO') c.appendChild(h('small', {}, 'manifesto ' + r.manifestosFrete.join(', ')));
+        else if (r.repetido) c.appendChild(h('small', {}, 'pedido repetido na planilha'));
+        return c; } },
+      { id: 'custo', nome: 'Custo do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { id: 'tipo', nome: 'Tipo', v: function (r) { return r.tipo; }, t: function (r) { return r.tipo || '—'; }, cls: 'nw' },
+      { id: 'tarifa', nome: 'Tarifa', v: function (r) { return r.rotuloTarifa; }, tn: function (r) { return h('td', { class: 'nw' }, r.rotuloTarifa ? h('span', { class: 'selo ' + (r.nivelTarifa === 'erro' ? 'erro' : r.nivelTarifa === 'aviso' ? 'aviso' : r.nivelTarifa === 'ok' ? 'ok' : 'neutro') }, r.rotuloTarifa) : '—'); } },
+      { id: 'motorista', nome: 'Motorista no Santri', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista; }, cls: 'fraco' },
+      { id: 'linha', nome: 'Planilha', v: function (r) { return r.linhaOrigem; }, tn: function (r) { return h('td', { class: 'nw' }, linkLinha(r.linhaOrigem)); }, num: true }
+    ],
+    locais: [
+      { id: 'local', nome: 'Local (bairro · cidade)', v: function (r) { return r.local; }, t: function (r) { return r.local + (r.estado && r.estado !== 'DF' ? ' / ' + r.estado : ''); } },
+      { id: 'rotas', nome: 'Rota', v: function (r) { return r.rotas; }, t: function (r) { return r.rotas || '—'; }, cls: 'nw' },
+      { id: 'entregas', nome: 'Entregas', v: function (r) { return r.entregas; }, t: function (r) { return r.entregas; }, cls: 'dir', num: true },
+      { id: 'comFrete', nome: 'Com frete', v: function (r) { return r.comFrete; }, t: function (r) { return r.comFrete; }, cls: 'dir', num: true },
+      { id: 'outroManifesto', nome: 'Em outro manifesto', v: function (r) { return r.outroManifesto; }, t: function (r) { return r.outroManifesto; }, cls: 'dir', num: true },
+      { id: 'semFrete', nome: 'Sem frete', v: function (r) { return r.semFrete; }, t: function (r) { return r.semFrete; }, cls: 'dir', num: true },
+      { id: 'custo', nome: 'Custo lançado', v: function (r) { return r.custo; }, t: function (r) { return SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { id: 'peso', nome: 'Peso (kg)', v: function (r) { return r.peso; }, t: function (r) { return num(r.peso, 2); }, cls: 'dir', num: true }
+    ],
+    manifestos: [
+      { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
+      { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
+      { id: 'motorista', nome: 'Motorista', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista + ' (' + r.codMotorista + ')'; } },
+      { id: 'status', nome: 'Status no Santri', v: function (r) { return r.status; }, t: function (r) { return r.status || '—'; } },
+      { id: 'entregasSantri', nome: 'Entregas', v: function (r) { return r.entregasSantri; }, t: function (r) { return r.entregasSantri; }, cls: 'dir', num: true },
+      { id: 'comFrete', nome: 'Com frete', v: function (r) { return r.comFrete; }, t: function (r) { return r.comFrete; }, cls: 'dir', num: true },
+      { id: 'semFrete', nome: 'Sem frete', v: function (r) { return r.semFrete + r.outroManifesto; }, tn: function (r) { return h('td', { class: 'dir sub' }, [String(r.semFrete), r.outroManifesto ? h('small', {}, '+ ' + r.outroManifesto + ' em outro manifesto') : null]); }, num: true },
+      { id: 'naPlanilha', nome: 'Na planilha?', v: function (r) { return r.naPlanilha ? 1 : 0; }, tn: function (r) { return h('td', { class: 'nw' }, h('span', { class: 'selo ' + (r.naPlanilha ? 'ok' : 'erro') }, r.naPlanilha ? 'Sim · ' + r.pedidosPlanilha + ' pedido(s)' : 'Não')); } },
+      { id: 'tabela', nome: 'Soma da tabela', v: function (r) { return r.naPlanilha ? r.tabela : null; }, t: function (r) { return r.naPlanilha ? SR.moeda(r.tabela) : '—'; }, cls: 'dir', num: true },
+      { id: 'valorPago', nome: 'Frete pago', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
+      { id: 'adicionalManual', nome: 'Adicional manual (Santri)', v: function (r) { return r.adicionalManual; }, t: function (r) { return r.adicionalManual === null ? '—' : SR.moeda(r.adicionalManual); }, cls: 'dir', num: true },
+      { id: 'diferenca', nome: 'Pago − Santri', v: function (r) { return r.diferencaSantri; }, tn: function (r) {
+        var d = r.diferencaSantri;
+        return h('td', { class: 'dir' + (d !== null && Math.abs(d) > 0.01 ? ' pos' : ''), style: d !== null && Math.abs(d) > 0.01 ? 'color: var(--erro); font-weight: 600' : '' }, d === null ? '—' : SR.moeda(d)); }, num: true }
+    ],
+    soNaPlanilha: [
+      { id: 'data', nome: 'Data', v: function (r) { return r.data; }, t: function (r) { return dataTxt(r.data); }, cls: 'nw' },
+      { id: 'manifesto', nome: 'Manifesto', v: function (r) { return r.manifesto; }, t: function (r) { return r.manifesto; }, cls: 'nw', num: true },
+      { id: 'pedido', nome: 'Pedido', v: function (r) { return Number(r.pedido) || r.pedido; }, t: function (r) { return r.pedido; }, cls: 'nw' },
+      { id: 'motorista', nome: 'Motorista (planilha)', v: function (r) { return r.motorista; }, t: function (r) { return r.motorista || '—'; } },
+      { id: 'tipo', nome: 'Tipo', v: function (r) { return r.tipo; }, t: function (r) { return r.tipo || '—'; }, cls: 'nw' },
+      { id: 'custo', nome: 'Custo do pedido', v: function (r) { return r.custo; }, t: function (r) { return r.custo === null ? '—' : SR.moeda(r.custo); }, cls: 'dir', num: true },
+      { id: 'valorPago', nome: 'Valor pago', v: function (r) { return r.valorPago; }, t: function (r) { return r.valorPago === null ? '—' : SR.moeda(r.valorPago); }, cls: 'dir', num: true },
+      { id: 'motivoLista', nome: 'Por que aparece aqui', v: function (r) { return r.motivoLista; }, t: function (r) { return r.motivoLista; } },
+      { id: 'linha', nome: 'Planilha', v: function (r) { return r.linhaOrigem; }, tn: function (r) { return h('td', { class: 'nw' }, linkLinha(r.linhaOrigem)); }, num: true }
+    ]
+  };
+  var CHIPS_ENTREGAS = [
+    ['todas', 'Todas', function () { return true; }],
+    ['sem', 'Sem frete', function (r) { return r.status === 'SEM_FRETE'; }],
+    ['outro', 'Em outro manifesto', function (r) { return r.status === 'OUTRO_MANIFESTO'; }],
+    ['com', 'Com frete', function (r) { return r.status === 'COM_FRETE'; }],
+    ['abaixo', 'Abaixo do mínimo (R$ 55)', function (r) { return r.situacaoTarifa === 'MOTOBOY_ABAIXO_DO_MINIMO'; }],
+    ['nao-moto', 'Planilha não marca MOTOBOY', function (r) { return r.status !== 'SEM_FRETE' && !r.motoboyNaPlanilha; }]
+  ];
+
+  function textoBusca(r) { return normalizar_(Object.keys(r).map(function (k) { var v = r[k]; return typeof v === 'object' ? '' : String(v == null ? '' : v); }).join(' ')); }
+  function normalizar_(s) { return SR.normalizar(s); }
+
+  function linhasVisiveis() {
+    var base = st.visao === 'entregas' ? st.dados.entregas : st.visao === 'locais' ? st.dados.locais : st.visao === 'manifestos' ? st.dados.manifestos : st.dados.soNaPlanilha;
+    var lista = base;
+    if (st.visao === 'entregas' && st.chip !== 'todas') {
+      var f = CHIPS_ENTREGAS.filter(function (c) { return c[0] === st.chip; })[0][2];
+      lista = lista.filter(f);
+    }
+    var q = normalizar_(st.busca);
+    if (q) lista = lista.filter(function (r) { return textoBusca(r).indexOf(q) >= 0; });
+    if (st.ordem) {
+      var col = COLUNAS[st.visao].filter(function (c) { return c.id === st.ordem.id; })[0], dir = st.ordem.dir;
+      if (col) lista = lista.slice().sort(function (a, b) {
+        var x = col.v(a), y = col.v(b);
+        if (x === null || x === undefined || x === '') return 1;
+        if (y === null || y === undefined || y === '') return -1;
+        return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR', { numeric: true })) * dir;
+      });
+    }
+    return lista;
+  }
+
+  function desenharTabela() {
+    var alvo = limpar($('mbTabela')), lista = linhasVisiveis(), cols = COLUNAS[st.visao];
+    var cab = h('tr', {}, cols.map(function (c) {
+      var ord = st.ordem && st.ordem.id === c.id;
+      return h('th', { class: c.cls === 'dir' ? 'dir' : '', 'aria-sort': ord ? (st.ordem.dir > 0 ? 'ascending' : 'descending') : 'none' }, h('button', { type: 'button', onclick: function () {
+        st.ordem = ord && st.ordem.dir < 0 ? null : { id: c.id, dir: ord ? -1 : 1 }; desenharTabela();
+      } }, [c.nome, ord ? h('span', { class: 'seta' }, st.ordem.dir > 0 ? ' ▲' : ' ▼') : null]));
+    }));
+    var visiveis = lista.slice(0, st.limite);
+    var corpo = h('tbody', {}, visiveis.map(function (r) {
+      return h('tr', { class: st.visao === 'entregas' ? (r.status === 'SEM_FRETE' ? 'sem' : r.status === 'OUTRO_MANIFESTO' ? 'outro' : '') : '' }, cols.map(function (c) {
+        if (c.tn) return c.tn(r);
+        return h('td', { class: c.cls || '' }, c.t(r));
+      }));
+    }));
+    if (!lista.length) { alvo.appendChild(SR.msg('info', 'Nada para mostrar com este filtro.')); }
+    else alvo.appendChild(h('div', { class: 'mb-caixa' }, h('table', { class: 'mb-tab' }, [h('thead', {}, cab), corpo])));
+    if (lista.length > st.limite) alvo.appendChild(h('p', { class: 'hist-meta', style: 'margin-top: var(--e-3)' }, ['Mostrando ' + st.limite + ' de ' + SR.inteiro(lista.length) + '. ',
+      h('button', { type: 'button', class: 'link', onclick: function () { st.limite += 300; desenharTabela(); } }, 'Mostrar mais 300'), ' · ',
+      h('button', { type: 'button', class: 'link', onclick: function () { st.limite = lista.length; desenharTabela(); } }, 'Mostrar todos')]));
+    $('mbContagem').textContent = SR.inteiro(lista.length) + (lista.length === 1 ? ' linha' : ' linhas');
+  }
+
+  function desenharChips() {
+    var alvo = limpar($('mbChips'));
+    if (st.visao !== 'entregas') return;
+    CHIPS_ENTREGAS.forEach(function (c) {
+      var n = st.dados.entregas.filter(c[2]).length;
+      alvo.appendChild(h('button', { type: 'button', class: 'mb-chip', 'aria-pressed': String(st.chip === c[0]), onclick: function () { st.chip = c[0]; st.limite = 300; desenharChips(); desenharTabela(); } }, c[1] + ' · ' + SR.inteiro(n)));
+    });
+  }
+
+  var TITULO_VISAO = { entregas: 'Entregas', locais: 'Por local', manifestos: 'Por manifesto', soNaPlanilha: 'Só na planilha' };
+  var EXPLICA_VISAO = {
+    entregas: 'Uma linha por entrega dos motoboys no Santri. A coluna "Frete lançado?" diz se o pedido está na planilha de frete.',
+    locais: 'As entregas agrupadas por bairro e cidade, com quantas têm frete lançado e o custo lançado.',
+    manifestos: 'Uma linha por manifesto de motoboy: entregas, frete lançado, frete pago na planilha e o Adicional manual do Santri.',
+    soNaPlanilha: 'Pedidos que estão na planilha de frete como motoboy (ou em manifesto de motoboy) mas não aparecem nas entregas do Santri do arquivo. Pode ser pedido de manifesto que ficou fora do arquivo.'
+  };
+
+  function desenharVisoes() {
+    var d = st.dados, alvo = limpar($('mbVisoes'));
+    ['entregas', 'locais', 'manifestos', 'soNaPlanilha'].forEach(function (k) {
+      var n = k === 'entregas' ? d.entregas.length : k === 'locais' ? d.locais.length : k === 'manifestos' ? d.manifestos.length : d.soNaPlanilha.length;
+      alvo.appendChild(h('button', { type: 'button', class: 'modo', 'aria-pressed': String(st.visao === k), onclick: function () {
+        st.visao = k; st.ordem = null; st.limite = 300; desenharVisoes(); desenharChips(); desenharTabela(); $('mbExplica').textContent = EXPLICA_VISAO[k];
+      } }, TITULO_VISAO[k] + ' · ' + SR.inteiro(n)));
+    });
+    $('mbExplica').textContent = EXPLICA_VISAO[st.visao];
+  }
+
+  function desenharResumo() {
+    var d = st.dados, r = d.resumo, alvo = limpar($('mbIndicadores'));
+    var pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0;
+    alvo.appendChild(indicador('Entregas dos motoboys', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.plural(r.locais, 'local', 'locais')));
+    alvo.appendChild(indicador('Com frete lançado', SR.inteiro(r.comFrete), pct + '% das entregas', r.comFrete === r.entregas ? 'ok' : ''));
+    alvo.appendChild(indicador('Sem frete na planilha', SR.inteiro(r.semFrete), r.semFrete ? 'pedidos para lançar' : 'nenhum', r.semFrete ? 'erro' : 'ok'));
+    alvo.appendChild(indicador('Frete em outro manifesto', SR.inteiro(r.outroManifesto), r.outroManifesto ? 'confira o número do manifesto' : 'nenhum', r.outroManifesto ? 'aviso' : 'ok'));
+    alvo.appendChild(indicador('Só na planilha', SR.inteiro(r.soNaPlanilha), 'sem entrega no Santri', r.soNaPlanilha ? 'aviso' : 'ok'));
+    alvo.appendChild(indicador('Custo lançado nos pedidos', SR.moeda(r.custoLancado), 'soma do "Custo por" dos pedidos com frete'));
+    alvo.appendChild(indicador('Frete pago (planilha)', SR.moeda(r.valorPago), r.manifestosSemPlanilha ? r.manifestosSemPlanilha + ' manifesto(s) sem nada na planilha' : 'todos os manifestos estão na planilha', r.manifestosSemPlanilha ? 'aviso' : ''));
+    alvo.appendChild(indicador('Adicional manual (Santri)', SR.moeda(r.adicionalManual), 'o que o Santri tem como valor dos manifestos'));
+  }
+
+  function mostrar(d) {
+    st.dados = d; st.visao = 'entregas'; st.chip = 'todas'; st.busca = ''; st.ordem = null; st.limite = 300;
+    $('mbBusca').value = '';
+    var topo = limpar($('mbAviso'));
+    if (d.vazio) {
+      $('mbResultado').classList.add('oculto');
+      topo.appendChild(SR.msg('aviso', (d.avisos || []).join(' ') || 'Não achei entregas de motoboy neste arquivo.'));
+      return;
+    }
+    $('mbResultado').classList.remove('oculto');
+    var info = [];
+    info.push('Arquivo ' + d.arquivo + (d.emitido ? ' · emitido em ' + d.emitido : '') + ' · manifestos de ' + SR.dataBr(d.resumo.periodo.de).slice(0, 5) + ' a ' + SR.dataBr(d.resumo.periodo.ate));
+    info.push('Planilha de frete lida em ' + (d.ultimaLeitura || 'data desconhecida') + ' (' + SR.inteiro(d.baseFrete) + ' pedidos). Pedido lançado depois disso só aparece após "Sincronizar".');
+    if (d.outrosManifestos) info.push(SR.plural(d.outrosManifestos, 'manifesto de outro motorista foi ignorado', 'manifestos de outros motoristas foram ignorados') + '.');
+    (d.avisos || []).forEach(function (a) { info.push(a); });
+    topo.appendChild(SR.msg('info', info[0], info.slice(1)));
+    desenharResumo(); desenharVisoes(); desenharChips(); desenharTabela();
+  }
+
+  // ── CSV ────────────────────────────────────────────────────────────────────
+  function baixar() {
+    var lista = linhasVisiveis(), cols = COLUNAS[st.visao];
+    var campo = function (v) { var s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var linhas = [cols.map(function (c) { return campo(c.nome); }).join(';')].concat(lista.map(function (r) {
+      return cols.map(function (c) {
+        var v = c.v(r);
+        if (st.visao === 'entregas' && c.id === 'local') return campo(localTxt(r) + (r.logradouro ? ' - ' + enderecoTxt(r) : ''));
+        if (st.visao === 'entregas' && c.id === 'status') return campo(r.rotuloStatus + (r.status === 'OUTRO_MANIFESTO' ? ' (' + r.manifestosFrete.join(', ') + ')' : ''));
+        if (c.id === 'data') return campo(dataTxt(v) === '—' ? '' : SR.dataBr(v));
+        return c.num ? (v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',')) : campo(c.t ? c.t(r) : v);
+      }).join(';');
+    }));
+    var blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy-' + st.visao + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    SR.toast(lista.length + ' linhas exportadas.');
+  }
+
+  // ── envio do arquivo ───────────────────────────────────────────────────────
+  function erroEnvio(texto) { limpar($('mbErro')).appendChild(SR.msg('erro', texto)); }
+  var relogio = null;
+  function progresso(sim) {
+    var alvo = $('mbProgresso'); clearInterval(relogio);
+    if (!sim) { alvo.classList.add('oculto'); return; }
+    limpar(alvo).classList.remove('oculto');
+    var seg = h('span', {}, '0 s'), inicio = Date.now();
+    alvo.appendChild(h('div', { class: 'giro' }));
+    alvo.appendChild(h('div', {}, [h('strong', {}, 'Lendo o relatório e cruzando com a planilha de frete…'), h('div', { class: 'item-meta' }, [st.arquivo.nome + ' · ', seg])]));
+    relogio = setInterval(function () { seg.textContent = Math.floor((Date.now() - inicio) / 1000) + ' s'; }, 1000);
+  }
+  function analisar() {
+    limpar($('mbErro')); limpar($('mbAviso')); $('mbResultado').classList.add('oculto');
+    progresso(true);
+    SR.chamar('analisarMotoboy', [st.arquivo]).then(function (d) { progresso(false); mostrar(d); })
+      .catch(function (e) { progresso(false); $('mbArquivo').value = ''; erroEnvio(SR.erroServidor(e)); });
+  }
+  function escolher(file) {
+    limpar($('mbErro'));
+    if (!file) return;
+    if (/\.xls$/i.test(file.name)) { erroEnvio('O formato antigo .xls não é aceito. No Santri, exporte em .ods ou salve o arquivo como .xlsx.'); return; }
+    if (!/\.(ods|xlsx)$/i.test(file.name)) { erroEnvio('Envie o relatório em .ods ou .xlsx, como sai do Santri.'); return; }
+    if (file.size > LIMITE_BYTES) { erroEnvio('Arquivo grande demais. Exporte um período menor.'); return; }
+    var leitor = new FileReader();
+    leitor.onload = function () { st.arquivo = { nome: file.name, base64: String(leitor.result).split(',')[1] }; analisar(); };
+    leitor.onerror = function () { erroEnvio('Não consegui ler o arquivo. Tente de novo.'); };
+    leitor.readAsDataURL(file);
+  }
+
+  function iniciar(cfg) {
+    var cod = limpar($('mbCodigos'));
+    (cfg.motoboyCodigos || []).forEach(function (c) { cod.appendChild(h('span', { class: 'selo neutro' }, c.replace(/(\d)(\d{3})$/, '$1.$2'))); });
+  }
+
+  var zona = $('mbZona');
+  zona.addEventListener('click', function () { $('mbArquivo').click(); });
+  zona.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); $('mbArquivo').click(); } });
+  ['dragenter', 'dragover'].forEach(function (n) { zona.addEventListener(n, function (ev) { ev.preventDefault(); zona.classList.add('arrastando'); }); });
+  ['dragleave', 'drop'].forEach(function (n) { zona.addEventListener(n, function (ev) { ev.preventDefault(); zona.classList.remove('arrastando'); }); });
+  zona.addEventListener('drop', function (ev) { escolher(ev.dataTransfer.files[0]); });
+  $('mbArquivo').addEventListener('change', function () { escolher(this.files[0]); });
+  $('mbBusca').addEventListener('input', function () { st.busca = this.value; st.limite = 300; desenharTabela(); });
+  $('mbBaixar').addEventListener('click', baixar);
+  $('mbSincronizar').addEventListener('click', function () { if (window.SRFrete) SRFrete.sincronizar(false); });
+
+  SR.aoEntrar.motoboy = function () { $('viewMotoboy').classList.add('larga'); };
+  window.SRMotoboy = { iniciar: iniciar };
+})();
+</script>

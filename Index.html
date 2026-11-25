@@ -83,6 +83,7 @@
         </div>
         <div class="pagina-acoes">
           <button type="button" class="btn leve" id="btnFrete">Auditoria de frete</button>
+          <button type="button" class="btn leve" id="btnMotoboy">Análise de motoboy</button>
           <button type="button" class="btn leve" id="btnNotas">Notas fiscais</button>
           <button type="button" class="btn leve" id="btnHistorico">Importações</button>
           <button type="button" class="btn primario" id="btnImportar">
@@ -217,6 +218,52 @@
       </div>
     </div>
 
+    <!-- ═══════════════ ANÁLISE DE MOTOBOY ═══════════════ -->
+    <div class="pagina oculto" id="viewMotoboy">
+      <button type="button" class="voltar" id="btnVoltarMotoboy">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <div class="pagina-topo">
+        <div>
+          <h1>Análise de motoboy</h1>
+          <p>Mostra o que está e o que não está na planilha de frete (entregas e toneladas) para as entregas dos motoboys: local de entrega, frete lançado e frete pago.</p>
+          <div class="mb-cod" id="mbCodigos" title="Motoristas do Santri tratados como motoboy"></div>
+        </div>
+        <div class="pagina-acoes">
+          <button type="button" class="btn leve" id="mbSincronizar" title="Lê a planilha de frete do mês atual antes de analisar">Sincronizar frete</button>
+        </div>
+      </div>
+
+      <section class="cartao" aria-labelledby="tMb1">
+        <h2 id="tMb1">Arquivo do Santri</h2>
+        <div id="mbZona" class="zona-fotos" tabindex="0" role="button" aria-label="Enviar relatório: arraste o arquivo ou clique para escolher">
+          <div><strong>Arraste o relatório para cá</strong> ou <span class="link">clique para escolher</span></div>
+          <div class="item-meta">Relação manifestos exportada <b>com entregas</b> (traz pedido, cliente, bairro e cidade), em .ods ou .xlsx · nada é gravado</div>
+          <input type="file" id="mbArquivo" accept=".ods,.xlsx,application/vnd.oasis.opendocument.spreadsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        </div>
+        <div class="imp-progresso oculto" id="mbProgresso" role="status" aria-live="polite"></div>
+        <div id="mbErro"></div>
+      </section>
+
+      <div id="mbAviso" style="margin-top: var(--e-4)"></div>
+
+      <div id="mbResultado" class="oculto">
+        <div class="indicadores" id="mbIndicadores"></div>
+        <div class="modo-vista" id="mbVisoes" role="group" aria-label="Visão" style="margin: var(--e-4) 0 var(--e-2); width: fit-content; max-width: 100%; flex-wrap: wrap"></div>
+        <p class="item-meta" id="mbExplica"></p>
+        <div class="filtros" role="search">
+          <div class="campo-busca">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <input type="search" id="mbBusca" placeholder="Buscar pedido, cliente, bairro, manifesto…" aria-label="Filtrar a tabela">
+          </div>
+        </div>
+        <div class="mb-chips" id="mbChips" role="group" aria-label="Filtrar entregas"></div>
+        <div class="mb-resumo"><span id="mbContagem"></span><button type="button" class="btn leve pequeno" id="mbBaixar">Baixar CSV</button></div>
+        <div id="mbTabela" aria-live="polite"></div>
+      </div>
+    </div>
+
     <!-- ═══════════════ DOSSIÊ DO MANIFESTO (página inteira) ═══════════════ -->
     <div class="pagina oculto" id="viewDossie">
       <div class="ds-nav">
@@ -332,6 +379,7 @@
   <?!= incluir_('NotasTela'); ?>
   <?!= incluir_('FreteTela'); ?>
   <?!= incluir_('FretePlanilha'); ?>
+  <?!= incluir_('MotoboyTela'); ?>
   <?!= incluir_('TerceiroTela'); ?>
   <?!= incluir_('Relatorio'); ?>
 </body>

@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-24 r20 (notas: conferência fluida, seleção e leitura de arquivo)',
+  VERSAO: '2026-11-25 r21 (análise de motoboy)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
@@ -58,6 +58,12 @@ var CONFIG = {
     },
     OBRIGATORIAS: ['pedido', 'tipo', 'valor', 'manifesto', 'valorPago']
   },
+
+  /**
+   * Motoboys: motoristas do Santri que entregam de moto. A tela "Análise de motoboy" os reconhece pelo código do motorista
+   * (o número antes do nome, ex.: "479.261 - VERTEX BRASIL"), sem pontos. Para incluir outro, acrescente o código aqui.
+   */
+  MOTOBOY: { CODIGOS: ['479261', '453504', '125577'] },
 
   /** Coluna do relatório que vale como valor a pagar do manifesto (id em CAMPOS). */
   CAMPO_VALOR: 'adicionalManual',

@@ -9,6 +9,64 @@ em "Semana N / Valor" nas abas mensais.
 (tela **Notas fiscais**, aba `APP_NOTAS`). Veja a seção "Fase 2" abaixo.
 **Fase 3:** auditoria de frete: cada manifesto do Santri contra a planilha de frete (`[SR] Produção P.C.P.`), com a trilha do que mudou. Veja "Fase 3" abaixo.
 
+## Propósito e limites
+
+**Em uma frase:** o Santri registra a operação (o que foi entregue); este app controla o pagamento aos terceiros
+(o que já foi pago, em qual nota, e se o valor está certo). É uma **camada de conciliação, auditoria e controle**
+sobre o Santri, não um segundo Santri.
+
+### O que o app faz que o Santri não faz
+
+| Pergunta de controle | Santri | Este app |
+|---|---|---|
+| Este manifesto já foi pago? Em qual NF? | Não guarda | Guarda em `APP_PAGAMENTOS`, só com acréscimos (trilha completa) |
+| A NF do terceiro bate com o que ele prestou? | Não recebe NF | Lê o PDF da nota, soma os manifestos escolhidos e dá o veredito |
+| Quem é o favorecido do pagamento? | Só motorista e placa | Agrupa placas e códigos num **terceiro**; separa terceiro de motorista da casa |
+| O frete pago está correto? | Só o "Adicional manual" | Cruza com a planilha de frete e as tarifas e aponta exceções |
+| Corte por ciclo de pagamento (ex.: terça até hoje) | Filtros de data | Semana, mês, data de corte e escolha manual dos manifestos |
+| O valor mudou depois que eu conferi? | Sobrescreve | Mostra o que mudou entre importações e o que ainda está em aberto |
+| Documento para o contador emitir a nota | Relatório genérico | Relatório de serviços só com os manifestos que serão pagos |
+
+### Fonte da verdade
+
+- **Manifestos** (cadastro, baixa, status, Adicional manual): **o Santri manda**. O app só guarda uma cópia
+  congelada, para conferir. Se divergirem, corrige-se no Santri e importa-se de novo. Não se edita manifesto no app.
+- **Pagamentos, notas fiscais, terceiros e trilha de auditoria:** **o app manda**. O Santri não tem esses dados.
+- **Frete pago:** a planilha de frete manda; o app lê e audita, sem alterá-la.
+
+### O que o app não deve virar
+
+- Uma réplica das telas do Santri (lista de manifestos por status sem objetivo de conferência).
+- Um lugar para corrigir manifesto, valor ou status.
+- Uma fonte de relatório operacional (entregas, roteirização, devoluções).
+
+Antes de acrescentar uma tela ou um campo, a pergunta é: isso ajuda a **conferir, controlar um pagamento ou deixar
+rastro de auditoria**? Se não, provavelmente é do Santri.
+
+### Riscos conhecidos
+
+- **Dependência de importação manual.** A base é tão atual quanto a última importação. Mitigação: a data da base
+  aparece nas telas e a conferência de NF avisa dias que nenhum relatório importado cobre.
+- **Valor que muda até a baixa.** Manifesto em aberto pode mudar de valor. Mitigação: é sinalizado como "em aberto"
+  e a conferência avisa que o total pode mudar.
+- **Pagamento marcado só no app.** Se alguém pagar fora do fluxo e não registrar, o app não sabe. Mitigação: o
+  registro da NF marca os manifestos como pagos, e o aviso de "já consta como pago" evita pagar em dobro.
+
+### Como saber se vale a pena (a definir com a operação)
+
+Sugestão de medidas, a acompanhar por alguns ciclos de pagamento:
+
+- Tempo para fechar um ciclo de pagamento (do arquivo do Santri às notas conferidas).
+- Pagamentos em dobro evitados (R$ e quantidade).
+- Divergências de frete encontradas e corrigidas (R$).
+- Notas que não batiam e foram acertadas antes do pagamento.
+
+### Pontos em aberto
+
+- Existe forma de trazer os dados do Santri sem exportação manual (API, relatório agendado por e-mail, acesso à base)?
+  É a mudança que mais aumentaria o valor do app.
+- Quem é o dono do pagamento: quem registra a NF e marca os manifestos como pagos?
+
 ## Regras confirmadas
 
 | Regra | Como ficou |
@@ -71,12 +129,13 @@ separados por `/`. Para tirar um terceiro da lista sem apagar, escreva `Não` em
 - **Manifestos por semana:** navegação por semana, total, manifestos, terceiros e em aberto. Uma linha por
   terceiro do cadastro, inclusive os sem manifesto. Clicar abre os manifestos e a origem de cada um.
 - **Mês:** terceiros × semanas que começam no mês, no formato da aba mensal, com totais.
-- **Relatório de serviços (para o contador):** na página do terceiro, "Gerar relatório para a nota" monta uma folha A4 (logo, título, dados do prestador, resumo com o valor total, lista de manifestos, observações e rodapé com empresa/CNPJ) para imprimir ou salvar em PDF. Usa o período aberto e exclui cancelados. Antes da folha há uma lista para escolher quais manifestos serão pagos (padrão: os baixados que ainda não foram pagos, com a indicação "PAGO na NF x" nos que já foram; botões Todos, Só a pagar e Nenhum); o total e a folha se refazem na hora. Avisa se houver manifesto em aberto marcado. Os dados do rodapé ficam em `CONFIG.EMPRESA` (Config.js).
+- **Relatório de serviços (para o contador):** na página do terceiro, "Gerar relatório para a nota" monta uma folha A4 (logo, título, dados do prestador, resumo com o valor total, lista de manifestos, observações e rodapé com empresa/CNPJ) para imprimir ou salvar em PDF. Usa o período aberto e exclui cancelados. Antes da folha há uma lista para escolher quais manifestos serão pagos (padrão: os baixados que ainda não foram pagos, com a indicação "PAGO na NF x" nos que já foram; botões Todos, Só a pagar e Nenhum); o total e a folha se refazem na hora. A tabela traz o peso de cada manifesto (Peso dos produtos, do Santri) e o peso total no resumo; o relatório não tem campo de observações. No celular (até 640 px de largura) o relatório se reorganiza: cabeçalho empilhado, dados em pares e a tabela de manifestos vira uma lista de cartões, sem rolagem lateral; a impressão e o PDF seguem em A4. Avisa se houver manifesto em aberto marcado. Os dados do rodapé ficam em `CONFIG.EMPRESA` (Config.js).
 - **Calendário de análise (navbar):** um único período (semana, mês ou data de corte) que vale para a lista de manifestos e para a auditoria de frete; mudar o período numa tela vale para a outra. A posição do calendário (semana, mês ou data de corte) fica guardada no navegador (localStorage) e volta ao reabrir o app.
 - **Período com data de corte:** no calendário do navbar, "Período com data de corte" aceita de qualquer data a qualquer data (até 70 dias),
   pela Data de cadastro do manifesto. Serve para pagamento que não segue a semana de segunda a domingo, como de quinta até a segunda seguinte
   (ao escolher uma quinta, a segunda seguinte já vem preenchida). A lista, os avisos e a página do terceiro valem para o período, e as setas
   andam o mesmo número de dias. Não compara com a média semanal. A tela de Auditoria de frete continua por semana ou mês.
+- **Análise de motoboy:** botão na tela inicial. Sobe a "Relação manifestos" do Santri **exportada com entregas** (traz pedido, cliente, rota, logradouro, bairro e cidade) e mostra, só para os motoboys (motoristas do Santri com código `479.261`, `453.504` e `125.577`, em `CONFIG.MOTOBOY.CODIGOS`), o que está e o que não está na planilha de frete: cada entrega com o local, se o pedido tem frete lançado (**Com frete**, **Frete em outro manifesto** com o número, **Sem frete**), custo, tipo e a tarifa (inclui o mínimo de R$ 55); visões **Por local** (bairro e cidade), **Por manifesto** (frete pago na planilha × Adicional manual do Santri) e **Só na planilha** (pedido de motoboy na planilha sem entrega no Santri do arquivo). Filtro, ordenação e CSV. Nada é gravado; o cruzamento usa a `APP_FRETES` (use "Sincronizar frete" antes se o pedido foi lançado há pouco). A planilha de frete não tem coluna de local, por isso o local vem do relatório do Santri. Arquivos: `Motoboy.js` (regras puras), `MotoboyTela.html`, `analisarMotoboy` em `Api.js`.
 - **Importar relatório:** envio, conferência e confirmação.
 - **Importações:** histórico dos arquivos gravados.
 

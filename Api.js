@@ -46,7 +46,7 @@ function iniciar() {
     return {
       usuario: usuario_(), versao: CONFIG.VERSAO, empresa: CONFIG.EMPRESA, hoje: agoraTexto_('yyyy-MM-dd'), pronto: pronto,
       campoValor: tituloCampo(CONFIG.CAMPO_VALOR), rotuloValor: CONFIG.ROTULO_VALOR, toleranciaFrete: CONFIG.FRETE.TOLERANCIA_ARREDONDAMENTO,
-      rotulosFrete: ROTULOS_FRETE, rotulosPedido: ROTULO_SITUACAO_PEDIDO, explicacaoPedido: EXPLICACAO_SITUACAO_PEDIDO
+      motoboyCodigos: CONFIG.MOTOBOY.CODIGOS, rotulosFrete: ROTULOS_FRETE, rotulosPedido: ROTULO_SITUACAO_PEDIDO, explicacaoPedido: EXPLICACAO_SITUACAO_PEDIDO
     };
   });
 }
@@ -667,6 +667,39 @@ function historicoFrete(manifesto) {
         .sort(function (a, b) { return chaveDataHora_(b.quando) < chaveDataHora_(a.quando) ? -1 : 1; }).slice(0, 100);
       return { manifesto: num, historico: lista };
     });
+  });
+}
+
+// ── análise de motoboy ──────────────────────────────────────────────────────
+
+/**
+ * Lê a "Relação manifestos" com entregas, fica só com os manifestos dos motoboys (CONFIG.MOTOBOY.CODIGOS) e cruza cada entrega
+ * com a planilha de frete: tem frete? quanto? Também aponta o que a planilha tem como motoboy e o Santri não mostra.
+ * Não grava nada: o arquivo só é lido.
+ * @param {{nome: string, base64: string}} arquivo
+ */
+function analisarMotoboy(arquivo) {
+  return api_('analisarMotoboy', function () {
+    exigirFrete_();
+    var lido = linhasDoArquivo_(arquivo);
+    var rel = interpretarEntregasMotoboy(lido.linhas);
+    if (!rel.manifestos.length || !rel.entregas.length) return { pronto: true, vazio: true, avisos: rel.avisos, emitido: rel.emitido, outrosManifestos: rel.outrosManifestos, codigos: CONFIG.MOTOBOY.CODIGOS };
+    var datas = rel.manifestos.map(function (m) { return m.data; }).sort(), de = somarDias(datas[0], -2), ate = somarDias(datas[datas.length - 1], 2);
+    if (diasEntre(de, ate) > CONFIG.LIMITES.diasPorConsulta) throw new Error('Os manifestos de motoboy do arquivo cobrem mais de ' + CONFIG.LIMITES.diasPorConsulta + ' dias. Exporte um período menor.');
+    // Manifestos que a planilha de frete usa para os pedidos do arquivo (podem ser outros que não os do Santri).
+    var pedidos = {}, manifestos = rel.manifestos.map(function (m) { return m.manifesto; });
+    rel.entregas.forEach(function (e) { pedidos[e.pedido] = true; });
+    var leves = repoLerFretesLeves_();
+    leves.forEach(function (x) { if (pedidos[chavePedido_(x.pedido)] && manifestos.indexOf(x.manifesto) < 0) manifestos.push(x.manifesto); });
+    var fretes = repoLerFretesDe_(leves, de, ate, manifestos);
+    var r = cruzarMotoboyComFrete(rel, fretes);
+    var sincs = repoLerSincronizacoes_(), ult = sincs[sincs.length - 1] || null;
+    r.pronto = true; r.vazio = false;
+    r.arquivo = String(arquivo.nome || '').slice(0, 150); r.emitido = rel.emitido; r.avisos = rel.avisos; r.outrosManifestos = rel.outrosManifestos; r.codigos = CONFIG.MOTOBOY.CODIGOS;
+    r.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA'); r.baseFrete = leves.filter(function (f) { return f.situacao !== 'Removido'; }).length;
+    r.origem = origemFrete_(sincs); r.ultimaMudanca = ult ? ult.quando : '';
+    r.tarifa = tarifaVigente(datas[datas.length - 1]);
+    return r;
   });
 }
 

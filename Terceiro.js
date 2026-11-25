@@ -43,7 +43,7 @@ function montarAuditoriaTerceiro(semanas, chave, auditoria, notas, opcoes) {
     var a = itemDe[m.manifesto] || null;
     return {
       manifesto: m.manifesto, status: m.status, cadastro: m.cadastro, baixa: m.baixa, valor: m.valor, veiculo: m.veiculo, motorista: m.motorista,
-      entregas: m.entregas, enderecos: m.enderecos, empresa: m.empresa, importacao: m.importacao, ultimaImportacao: m.ultimaImportacao,
+      entregas: m.entregas, enderecos: m.enderecos, pesoProdutos: m.pesoProdutos, empresa: m.empresa, importacao: m.importacao, ultimaImportacao: m.ultimaImportacao,
       arquivo: m.arquivo, linhaArquivo: m.linhaArquivo, importadoEm: m.importadoEm, atualizadoEm: m.atualizadoEm,
       frete: a ? {
         status: a.status, rotulo: a.rotulo, nivel: a.nivel, resumo: a.resumo, tabela: a.tabela, valorPago: a.valorPago, acrescimo: a.acrescimo,

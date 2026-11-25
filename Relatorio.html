@@ -66,7 +66,40 @@
     .rel-folha { border: 0; border-radius: 0; box-shadow: none; padding: 0; }
     .rel-rodape { position: fixed; left: 0; right: 28mm; bottom: -17mm; margin: 0; text-align: left; background: #fff; }
   }
-  @media (max-width: 640px) { .rel-folha { padding: 16px; } .rel-cab { flex-direction: column; } .rel-cab-div { width: auto; height: 1px; } .rel-dt td.l { white-space: normal; } }
+  /* Celular (só na tela; a impressão e o PDF continuam em A4): cabeçalho empilhado, dados em pares e a tabela vira uma lista de cartões. */
+  @media screen and (max-width: 640px) {
+    #viewRelatorio.pagina { padding-left: var(--gutter); padding-right: var(--gutter); }
+    .rel-barra .btn { width: 100%; }
+    .rel-folha { padding: 14px; font-size: 10pt; }
+    .rel-cab { flex-direction: column; }
+    .rel-cab-div { width: auto; height: 1px; }
+    .rel-cab-logo { min-width: 0; padding: 12px; }
+    .rel-cab-titulo { padding: 10px 14px; }
+    .rel-cab-titulo strong { font-size: 13pt; }
+    .rel-dt, .rel-dt tbody { display: block; }
+    .rel-dt tr { display: grid; grid-template-columns: minmax(84px, 36%) 1fr; }
+    .rel-dt td { border: 0; border-bottom: 1px solid var(--rel-linha); min-width: 0; overflow-wrap: anywhere; }
+    .rel-dt td.l, .rel-dt td.v { width: auto; white-space: normal; }
+    .rel-dt tr:last-child td { border-bottom: 1px solid var(--rel-linha); }
+    .rel-total { flex-wrap: wrap; }
+    .rel-total strong { font-size: 15pt; }
+    .rel-tab, .rel-tab tbody, .rel-tab tfoot { display: block; }
+    .rel-tab thead { display: none; }
+    .rel-tab tr { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 14px; padding: 9px 10px; border-bottom: 1px solid #E3E7EE; }
+    .rel-tab td, .rel-tab tfoot td { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; font-size: 9.5pt; }
+    .rel-tab td[data-l]::before { content: attr(data-l); color: #666; font-size: 8.5pt; }
+    .rel-tab td:first-child { grid-column: 1 / -1; justify-content: flex-start; gap: 6px; font-size: 11pt; margin-bottom: 2px; }
+    .rel-tab td.dir { text-align: left; }
+    .rel-tab td.total-valor { grid-column: 1 / -1; font-weight: 700; padding-top: 4px; }
+    .rel-tab tfoot tr { background: var(--rel-rotulo); border-top: 1px solid var(--rel-linha); border-bottom: 0; }
+    .rel-tab tfoot td { font-weight: 700; }
+    .rel-assina { margin-top: 18px; }
+    .rel-rodape { text-align: left; }
+    .rel-sel { padding: var(--e-3); }
+    .rel-sel-item { grid-template-columns: auto 1fr; }
+    .rel-sel-item .valor { grid-column: 2; }
+    .rel-sel-acoes .btn { flex: 1 1 auto; }
+  }
 </style>
 <script>
 (function () {
@@ -101,6 +134,8 @@
     var nCancel = d.manifestos.filter(cancelado).length;
     var total = lista.reduce(function (a, m) { return a + (typeof m.valor === 'number' ? m.valor : 0); }, 0);
     var entregas = lista.reduce(function (a, m) { return a + (typeof m.entregas === 'number' ? m.entregas : 0); }, 0);
+    var peso = lista.reduce(function (a, m) { return a + (typeof m.pesoProdutos === 'number' ? m.pesoProdutos : 0); }, 0);
+    var kg = function (v) { return typeof v === 'number' ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'; };
     var logo = document.querySelector('.marca img');
 
     var cab = h('div', { class: 'rel-cab' }, [
@@ -117,29 +152,26 @@
 
     var resumo = secao('Resumo do período', [
       h('table', { class: 'rel-dt' }, h('tbody', {}, [
-        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—')
+        par('Manifestos', SR.inteiro(lista.length) + (nCancel ? ' (' + nCancel + ' cancelado' + (nCancel > 1 ? 's' : '') + ' não incluído' + (nCancel > 1 ? 's' : '') + ')' : ''), 'Entregas', entregas ? SR.inteiro(entregas) : '—'),
+        par('Peso total', peso ? kg(peso) + ' kg' : '—')
       ])),
       h('div', { class: 'rel-total' }, [h('span', {}, 'Valor total dos serviços'), h('strong', {}, moeda(total))]),
       abertos.length ? h('div', { class: 'rel-aviso' }, abertos.length + (abertos.length > 1 ? ' manifestos ainda estão em aberto' : ' manifesto ainda está em aberto') + ' (sem baixa no sistema de entregas). O valor deles pode mudar até a baixa; confirme antes de emitir a nota.') : null
     ]);
 
     var tabela = secao('Manifestos do período', [h('table', { class: 'rel-tab' }, [
-      h('thead', {}, h('tr', {}, [h('th', {}, 'Manifesto'), h('th', {}, 'Cadastro'), h('th', {}, 'Baixa'), h('th', {}, 'Placa'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, 'Valor')])),
+      h('thead', {}, h('tr', {}, [h('th', {}, 'Manifesto'), h('th', {}, 'Cadastro'), h('th', {}, 'Baixa'), h('th', {}, 'Placa'), h('th', { class: 'dir' }, 'Entregas'), h('th', { class: 'dir' }, 'Peso (kg)'), h('th', { class: 'dir' }, 'Valor')])),
       h('tbody', {}, lista.map(function (m) {
         return h('tr', {}, [
           h('td', {}, [h('b', {}, String(m.manifesto)), baixado(m) ? null : h('small', { class: 'aberto' }, ' em aberto')]),
-          h('td', {}, dia(m.cadastro)), h('td', {}, m.baixa ? dia(m.baixa) : '—'), h('td', {}, m.veiculo || '—'),
-          h('td', { class: 'dir' }, typeof m.entregas === 'number' ? String(m.entregas) : '—'),
-          h('td', { class: 'dir' }, typeof m.valor === 'number' ? moeda(m.valor) : '—')
+          h('td', { 'data-l': 'Cadastro' }, dia(m.cadastro)), h('td', { 'data-l': 'Baixa' }, m.baixa ? dia(m.baixa) : '—'), h('td', { 'data-l': 'Placa' }, m.veiculo || '—'),
+          h('td', { class: 'dir', 'data-l': 'Entregas' }, typeof m.entregas === 'number' ? String(m.entregas) : '—'),
+          h('td', { class: 'dir', 'data-l': 'Peso (kg)' }, kg(m.pesoProdutos)),
+          h('td', { class: 'dir total-valor', 'data-l': 'Valor' }, typeof m.valor === 'number' ? moeda(m.valor) : '—')
         ]);
       })),
-      h('tfoot', {}, h('tr', {}, [h('td', { colspan: '4' }, 'Total'), h('td', { class: 'dir' }, entregas ? String(entregas) : '—'), h('td', { class: 'dir' }, moeda(total))]))
+      h('tfoot', {}, h('tr', {}, [h('td', { colspan: '4' }, 'Total'), h('td', { class: 'dir', 'data-l': 'Entregas' }, entregas ? String(entregas) : '—'), h('td', { class: 'dir', 'data-l': 'Peso (kg)' }, peso ? kg(peso) : '—'), h('td', { class: 'dir total-valor', 'data-l': 'Valor' }, moeda(total))]))
     ])], 'quebra');
-
-    var obs = secao('Observações', [h('div', { class: 'rel-obs' }, [
-      h('p', {}, 'Valores apurados a partir dos manifestos lançados no sistema de entregas (Santri), pela data de cadastro do manifesto, excluídos os cancelados.'),
-      h('p', {}, 'Este relatório é um demonstrativo dos serviços prestados e não é documento fiscal. Serve de base para a emissão da nota de serviço pelo prestador ou por seu contador.')
-    ])]);
 
     var assina = h('div', { class: 'rel-assina' }, [
       h('span', {}, 'Emitido em ' + agora() + (SR.cfg && SR.cfg.usuario ? ' por ' + SR.cfg.usuario : ''))
@@ -151,7 +183,7 @@
     var l2 = [emp.endereco, emp.contato].filter(Boolean).join(' · ');
     var rodape = h('div', { class: 'rel-rodape' }, [h('div', { class: 'rel-rodape-nome' }, linhas), l2 ? h('div', {}, l2) : null]);
 
-    return h('div', { class: 'rel-folha' }, [cab, prestador, resumo, tabela, obs, assina, rodape]);
+    return h('div', { class: 'rel-folha' }, [cab, prestador, resumo, tabela, assina, rodape]);
   }
 
   var atual = null;   // {d, escolhidos}

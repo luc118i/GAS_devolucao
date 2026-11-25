@@ -431,6 +431,41 @@ function testarRegras() {
   igual('terceiro: problema de frete leva direto ao dossiê do manifesto', frT.pontos.filter(function (p) { return p.titulo === 'Acréscimo sem motivo'; })[0].acao, { tipo: 'dossie', manifestos: [3], rotulo: 'Abrir o manifesto' });
   igual('terceiro: frete somado e acréscimo sem motivo vira problema', [frT.frete.valorPago, frT.frete.acrescimoSemMotivo, frT.manifestos[0].frete.rotulo, frT.pontos.some(function (p) { return p.titulo === 'Acréscimo sem motivo'; })], [1000, 100, 'Acréscimo sem motivo', true]);
 
+  // ── análise de motoboy ──
+  var cabM = ['Empresa', 'Manifesto', 'Data de cadastro', 'Status', 'Data de baixa', 'Motorista', '', 'Adicional manual', 'Veículo', 'Quantidade de entregas'];
+  var cabE = ['Entrega', 'Número nota', 'Cliente', 'Tipo retorno', 'Pedido', 'Peso', 'Rota', 'Logradouro', 'Bairro', 'Cidade', 'Estado'];
+  var linMoto = [
+    ['Santri', '', 'Emitido em 23/11/2026 11:25:15'], cabM,
+    ['1 - SIA', '900001', '17/11/2026 12:35:10', 'Baixado', '', '479.261 - VERTEX BRASIL', '', '165', 'AAA1A11', '3'], cabE,
+    ['1001', '501', '275.037 - HOSPITAL', 'Aberto', '6.696.744', '19,67', 'NORTE', 'SETOR SHLN', 'ASA NORTE', 'BRASILIA', 'DF'], ['', 'Produto', 'Nome'],
+    ['1002', '502', '9 - CLIENTE B', 'Aberto', '6696728', '26', 'NORTE', 'QUADRA 1', 'ASA NORTE', 'BRASILIA', 'DF'],
+    ['1003', '503', '9 - CLIENTE C', 'Aberto', '6696999', '4', 'SUL', 'QUADRA 2', 'GUARA', 'BRASILIA', 'DF'],
+    ['1 - SIA', '900002', '17/11/2026 13:00:00', 'Baixado', '', '777 - CARLAO', '', '500', 'BBB2B22', '1'], cabE,
+    ['1004', '504', '9 - CLIENTE D', 'Aberto', '6600000', '10', 'SUL', 'QUADRA 3', 'GUARA', 'BRASILIA', 'DF'],
+    ['TOTAL GERAL']
+  ].map(function (l, i) { l.linha = i + 1; return l; });
+  var relM = interpretarEntregasMotoboy(linMoto);
+  igual('motoboy: fica só com o motorista de código cadastrado e conta os outros', [relM.manifestos.length, relM.outrosManifestos, relM.entregas.length, relM.emitido], [1, 1, 3, '23/11/2026 11:25:15']);
+  igual('motoboy: entrega com local, pedido normalizado e manifesto', [relM.entregas[0].pedido, relM.entregas[0].manifesto, relM.entregas[0].bairro, relM.entregas[0].rota, relM.entregas[0].peso], ['6696744', 900001, 'ASA NORTE', 'NORTE', 19.67]);
+  var frM = [
+    { manifesto: 900001, pedido: '6696744', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, valorPago: 110, motorista: 'MOTOBOY', linhaOrigem: 10, situacao: 'Ativo' },
+    { manifesto: 900001, pedido: '6696999', data: '2026-11-17', tipo: 'ENTREGA', custo: 40, valor: 40, valorPago: null, motorista: 'MOTOBOY', linhaOrigem: 11, situacao: 'Ativo' },
+    { manifesto: 900050, pedido: '6696728', data: '2026-11-17', tipo: 'ENTREGA', custo: 95, valor: 95, valorPago: 95, motorista: 'Fulano', linhaOrigem: 12, situacao: 'Ativo' },
+    { manifesto: 900001, pedido: '6611111', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, valorPago: null, motorista: 'MOTOBOY', linhaOrigem: 13, situacao: 'Ativo' },
+    { manifesto: 900060, pedido: '6622222', data: '2026-11-18', tipo: 'ENTREGA', custo: 55, valor: 55, valorPago: 55, motorista: 'MOTOBOY', linhaOrigem: 14, situacao: 'Ativo' },
+    { manifesto: 900061, pedido: '6633333', data: '2026-11-18', tipo: 'ENTREGA', custo: 95, valor: 95, valorPago: 95, motorista: 'Fulano', linhaOrigem: 15, situacao: 'Ativo' },
+    { manifesto: 900001, pedido: '6644444', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, valorPago: null, motorista: 'MOTOBOY', linhaOrigem: 16, situacao: 'Removido' }
+  ];
+  var cruzM = cruzarMotoboyComFrete(relM, frM);
+  igual('motoboy: com frete, em outro manifesto e sem frete', cruzM.entregas.map(function (e) { return e.status; }), ['COM_FRETE', 'OUTRO_MANIFESTO', 'COM_FRETE']);
+  igual('motoboy: pedido em outro manifesto diz qual', cruzM.entregas[1].manifestosFrete, [900050]);
+  igual('motoboy: custo, tarifa e a abaixo do mínimo de R$ 55', [cruzM.entregas[0].custo, cruzM.entregas[0].situacaoTarifa, cruzM.entregas[2].situacaoTarifa], [55, 'NA_TABELA', 'MOTOBOY_ABAIXO_DO_MINIMO']);
+  igual('motoboy: manifesto soma o frete pago e compara com o Adicional manual do Santri', [cruzM.manifestos[0].valorPago, cruzM.manifestos[0].adicionalManual, cruzM.manifestos[0].diferencaSantri, cruzM.manifestos[0].comFrete, cruzM.manifestos[0].outroManifesto], [110, 165, -55, 2, 1]);
+  igual('motoboy: só na planilha traz o pedido do manifesto fora das entregas e o motoboy do período, sem linha removida nem outro motorista',
+    cruzM.soNaPlanilha.map(function (x) { return x.pedido; }), ['6611111', '6622222']);
+  igual('motoboy: resumo e agrupamento por local', [cruzM.resumo.entregas, cruzM.resumo.comFrete, cruzM.resumo.outroManifesto, cruzM.locais[0].local, cruzM.locais[0].entregas], [3, 2, 1, 'ASA NORTE · BRASILIA', 2]);
+  igual('motoboy: arquivo sem motoboy avisa em vez de falhar', interpretarEntregasMotoboy(linMoto.slice(0, 2).concat([linMoto[5]])).avisos.length, 1);
+
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);
   if (falhas.length) throw new Error(texto);
