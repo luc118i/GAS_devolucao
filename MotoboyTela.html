@@ -429,16 +429,20 @@
     if (r.vendasBase && r.qtdPagoSemCobrar) frases.push([h('b', {}, SR.moeda(r.valorPagoSemCobrar)), ' pagos ao motoboy em ' + SR.plural(r.qtdPagoSemCobrar, 'pedido', 'pedidos') + ' sem frete cobrado do cliente.']);
     alvo.appendChild(h('div', { class: 'mb-veredito' }, [h('i', { class: 'pt ' + nivel }), h('div', {}, [h('strong', {}, titulo),
       h('p', {}, frases.length ? frases.map(function (f, i) { return h('span', {}, [i ? ' ' : null].concat(f)); }) : 'Os pedidos e manifestos do período fecham com a planilha de frete e com o Santri.')])]));
-    var pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0, liquido = arredondar(r.adicionalComparavel - r.freteComparavel);
-    var kp = [
-      kpi('Pedidos', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.plural(r.locais, 'local', 'locais')),
-      kpi('Cobertura de frete', pct + '%', SR.inteiro(r.comFrete) + ' de ' + SR.inteiro(r.entregas) + ' pedidos na planilha', pct === 100 ? 'ok' : pct < 70 ? 'erro' : 'aviso', pct),
-      kpi('Adicional − frete dos pedidos', sinal(liquido), 'saldo em ' + SR.plural(r.qtdComparaveis, 'manifesto comparável', 'manifestos comparáveis'), liquido > 0.01 ? 'erro' : liquido < -0.01 ? 'aviso' : 'ok')
+    alvo.appendChild(h('div', { class: 'mb-kpis' }, indicadores().map(function (k) { return kpi(k.rotulo, k.valor, k.sub, k.tom, k.barra); })));
+  }
+  /** Os quatro cartões do resumo (a tela e o Excel usam os mesmos). */
+  function indicadores() {
+    var r = st.dados.resumo, pct = r.entregas ? Math.round(r.comFrete / r.entregas * 100) : 0, liquido = arredondar(r.adicionalComparavel - r.freteComparavel);
+    var cartao = function (rotulo, valor, sub, tom, barra) { return { rotulo: rotulo, valor: valor, sub: sub, tom: tom, barra: barra }; };
+    return [
+      cartao('Pedidos', SR.inteiro(r.entregas), SR.plural(r.manifestos, 'manifesto', 'manifestos') + ' · ' + SR.plural(r.locais, 'local', 'locais')),
+      cartao('Cobertura de frete', pct + '%', SR.inteiro(r.comFrete) + ' de ' + SR.inteiro(r.entregas) + ' pedidos na planilha', pct === 100 ? 'ok' : pct < 70 ? 'erro' : 'aviso', pct),
+      cartao('Adicional − frete dos pedidos', sinal(liquido), 'saldo em ' + SR.plural(r.qtdComparaveis, 'manifesto comparável', 'manifestos comparáveis'), liquido > 0.01 ? 'erro' : liquido < -0.01 ? 'aviso' : 'ok'),
+      r.vendasBase
+        ? cartao('Margem do frete', sinal(r.margemTotal), 'cobrado ' + SR.moeda(r.margemCobrado) + ' − pago ' + SR.moeda(r.margemPago) + ' em ' + SR.plural(r.margemQtd, 'pedido', 'pedidos'), r.margemTotal < -0.01 ? 'aviso' : 'ok')
+        : cartao('Valor pago − adicional', sinal(r.difPagoAdicional), SR.plural(r.qtdPagoDiferente, 'manifesto', 'manifestos') + ' com valor pago diferente do Santri', r.qtdPagoDiferente ? 'aviso' : 'ok')
     ];
-    kp.push(r.vendasBase
-      ? kpi('Margem do frete', sinal(r.margemTotal), 'cobrado ' + SR.moeda(r.margemCobrado) + ' − pago ' + SR.moeda(r.margemPago) + ' em ' + SR.plural(r.margemQtd, 'pedido', 'pedidos'), r.margemTotal < -0.01 ? 'aviso' : 'ok')
-      : kpi('Valor pago − adicional', sinal(r.difPagoAdicional), SR.plural(r.qtdPagoDiferente, 'manifesto', 'manifestos') + ' com valor pago diferente do Santri', r.qtdPagoDiferente ? 'aviso' : 'ok'));
-    alvo.appendChild(h('div', { class: 'mb-kpis' }, kp));
   }
 
   function desenharAtencao() {
@@ -456,9 +460,15 @@
   }
 
   // ── evolução mensal: gráficos e tabela ─────────────────────────────────────
+  /** Mediana: o valor do meio da lista ordenada (com quantidade par, a metade entre os dois do meio). null se a lista for vazia. */
+  function mediana(valores) {
+    if (!valores.length) return null;
+    var o = valores.slice().sort(function (a, b) { return a - b; }), i = Math.floor(o.length / 2);
+    return arredondar(o.length % 2 ? o[i] : (o[i - 1] + o[i]) / 2);
+  }
   function agregarMeses() {
     var d = st.dados, V = !!d.resumo.vendasBase, meses = {};
-    function g(k) { return meses[k] || (meses[k] = { k: k, manifestos: 0, pedidos: 0, comFrete: 0, outro: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0 }); }
+    function g(k) { return meses[k] || (meses[k] = { k: k, manifestos: 0, pedidos: 0, comFrete: 0, outro: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0, fretes: [] }); }
     d.manifestos.forEach(function (m) {
       var k = (m.data || '').slice(0, 7); if (!k) return;
       var x = g(k); x.manifestos++;
@@ -467,6 +477,7 @@
     d.entregas.forEach(function (e) {
       var k = (e.data || '').slice(0, 7); if (!k) return;
       var x = g(k); x.pedidos++;
+      if (e.status === 'COM_FRETE' && typeof e.custo === 'number') x.fretes.push(e.custo);
       if (e.status === 'COM_FRETE') x.comFrete++; else if (e.status === 'OUTRO_MANIFESTO') x.outro++; else x.sem++;
       if (V && e.margem !== null) { x.cobrado += e.freteCobrado; x.pago += e.fretePago; x.margem += e.margem; }
     });
@@ -571,18 +582,20 @@
 
   function desenharMensal() {
     var meses = agregarMeses(), V = !!st.dados.resumo.vendasBase;
-    var tot = { manifestos: 0, pedidos: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0 };
+    var tot = { manifestos: 0, pedidos: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0, fretes: [] };
     var cel = function (v, cls) { return h('td', { class: 'dir' + (cls ? ' ' + cls : '') }, v); };
     var dif = function (g) { var d = arredondar(g.adicional - g.frete); return cel(sinal(d), d > 0.01 ? 'mb-pos' : d < -0.01 ? 'mb-neg' : ''); };
     var vendasCels = function (g) { var m = arredondar(g.margem); return V ? [cel(SR.moeda(g.cobrado)), cel(SR.moeda(g.pago)), cel(sinal(m), m < -0.01 ? 'mb-neg' : '')] : []; };
+    var med = function (g) { var v = mediana(g.fretes); return cel(v === null ? '—' : SR.moeda(v)); };
     var corpo = h('tbody', {}, meses.map(function (g) {
+      tot.fretes = tot.fretes.concat(g.fretes);   // o total é a mediana de todos os pedidos do período, não a das medianas dos meses
       ['manifestos', 'pedidos', 'adicional', 'frete', 'cobrado', 'pago', 'margem'].forEach(function (c) { tot[c] += g[c]; }); tot.sem += g.sem + g.outro;
-      return h('tr', {}, [h('td', {}, g.rot), cel(g.manifestos), cel(g.pedidos), cel(g.sem + g.outro), cel(SR.moeda(g.adicional)), cel(SR.moeda(g.frete)), dif(g)].concat(vendasCels(g)));
+      return h('tr', {}, [h('td', {}, g.rot), cel(g.manifestos), cel(g.pedidos), cel(g.sem + g.outro), med(g), cel(SR.moeda(g.adicional)), cel(SR.moeda(g.frete)), dif(g)].concat(vendasCels(g)));
     }));
-    var pe = h('tfoot', {}, h('tr', {}, [h('td', {}, 'Total'), cel(tot.manifestos), cel(tot.pedidos), cel(tot.sem), cel(SR.moeda(tot.adicional)), cel(SR.moeda(tot.frete)), dif(tot)].concat(vendasCels(tot))));
-    var cab = h('thead', {}, h('tr', {}, ['Mês', 'Manifestos', 'Pedidos', 'Pedidos sem frete', 'Adicional (Santri)', 'Frete dos pedidos', 'Adicional − frete'].concat(V ? ['Cobrado do cliente', 'Pago (casados)', 'Margem'] : []).map(function (t, i) { return h('th', { class: i ? 'dir' : '' }, h('button', { type: 'button', style: 'cursor: default' }, t)); })));
+    var pe = h('tfoot', {}, h('tr', {}, [h('td', {}, 'Total'), cel(tot.manifestos), cel(tot.pedidos), cel(tot.sem), med(tot), cel(SR.moeda(tot.adicional)), cel(SR.moeda(tot.frete)), dif(tot)].concat(vendasCels(tot))));
+    var cab = h('thead', {}, h('tr', {}, ['Mês', 'Manifestos', 'Pedidos', 'Pedidos sem frete', 'Frete mediano por pedido', 'Adicional (Santri)', 'Frete dos pedidos', 'Adicional − frete'].concat(V ? ['Cobrado do cliente', 'Pago (casados)', 'Margem'] : []).map(function (t, i) { return h('th', { class: i ? 'dir' : '' }, h('button', { type: 'button', style: 'cursor: default' }, t)); })));
     limpar($('mbMensalCorpo')).appendChild(h('div', { class: 'mb-mes' }, [h('table', { class: 'mb-tab' }, [cab, corpo, pe]),
-      h('p', { class: 'mb-nota' }, 'Adicional e frete somam só os manifestos comparáveis (os que têm adicional no Santri e pedidos na planilha). "Pedidos sem frete" inclui os lançados em outro manifesto.' + (V ? ' Cobrado, pago e margem somam só os pedidos em que se sabe o que foi cobrado e o que foi lançado como pago.' : ''))]));
+      h('p', { class: 'mb-nota' }, 'Adicional e frete somam só os manifestos comparáveis (os que têm adicional no Santri e pedidos na planilha). "Pedidos sem frete" inclui os lançados em outro manifesto. "Frete mediano por pedido" é o valor do meio entre os fretes dos pedidos lançados no próprio manifesto; no Total, considera todos os pedidos do período.' + (V ? ' Cobrado, pago e margem somam só os pedidos em que se sabe o que foi cobrado e o que foi lançado como pago.' : ''))]));
   }
 
   // ── painéis de detalhe ─────────────────────────────────────────────────────
@@ -648,25 +661,47 @@
     SR.abrirPainel('Manifesto ' + m.manifesto, dataTxt(m.data) + ' · ' + m.motorista, [corpo]);
   }
 
-  // ── CSV ────────────────────────────────────────────────────────────────────
+  // ── Excel ──────────────────────────────────────────────────────────────────
+  /** Os cartões do resumo e a evolução mensal, como na tela. A aba da visão aberta leva o filtro, a busca e a ordem. */
+  function dadosDoExcel() {
+    var d = st.dados, r = d.resumo, V = !!r.vendasBase, datas = r.periodo;
+    var chip = (filtrosDaVisao() || []).filter(function (c) { return c[0] === st.chip && st.chip !== 'todas'; })[0];
+    var filtros = [chip ? chip[1] : null, st.busca ? 'busca "' + st.busca + '"' : null].filter(Boolean);
+    var abas = [['manifestos', 'Manifestos'], ['entregas', 'Pedidos'], ['locais', 'Por local'], ['soNaPlanilha', 'Só na planilha']].map(function (v) {
+      var aberta = st.visao === v[0], filtrada = aberta && filtros.length > 0, linhas = aberta ? linhasVisiveis() : d[v[0]];
+      return { visao: v[0], nome: v[1], titulo: TITULO_VISAO[v[0]], filtrada: filtrada, linhas: linhas,
+        nota: (filtrada ? 'Filtrado na tela (' + filtros.join(' · ') + '): ' + SR.inteiro(linhas.length) + ' de ' + SR.inteiro(d[v[0]].length) + ' linhas. ' : SR.plural(linhas.length, 'linha', 'linhas') + '. ') + EXPLICA_VISAO[v[0]].replace(/ Clique[^.]*\./g, '') };
+    });
+    var mes = function (g, rotulo) { return { rotulo: rotulo, manifestos: g.manifestos, pedidos: g.pedidos, semFrete: g.sem + g.outro, mediana: mediana(g.fretes), adicional: g.adicional, frete: g.frete, cobrado: g.cobrado, pago: g.pago, margem: g.margem }; };
+    var meses = agregarMeses(), tot = { manifestos: 0, pedidos: 0, outro: 0, sem: 0, adicional: 0, frete: 0, cobrado: 0, pago: 0, margem: 0, fretes: [] };
+    meses.forEach(function (g) {
+      ['manifestos', 'pedidos', 'outro', 'sem', 'adicional', 'frete', 'cobrado', 'pago', 'margem'].forEach(function (c) { tot[c] += g[c]; });
+      tot.fretes = tot.fretes.concat(g.fretes);
+    });
+    var logo = document.querySelector('.carregando-logo');
+    return {
+      logo: logo ? logo.src : '', comVendas: V,
+      subtitulo: (datas ? 'Período de ' + SR.dataBr(datas.de) + ' a ' + SR.dataBr(datas.ate) + '  ·  ' : '') + 'gerado em ' + new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }),
+      indicadores: indicadores(), pontos: st.pontos, abas: abas,
+      meses: meses.map(function (g) { return mes(g, g.rot + ' de ' + g.k.slice(0, 4)); }), total: mes(tot, 'Total'),
+      notas: ['Adicional e frete somam só os manifestos comparáveis. "Pedidos sem frete" inclui os lançados em outro manifesto.' + (V ? ' Cobrado, pago e margem somam só os pedidos em que se sabe o que foi cobrado e o que foi lançado como pago.' : ''),
+        '"Frete mediano por pedido" é o valor do meio entre os fretes dos pedidos lançados no próprio manifesto; no Total, considera todos os pedidos do período.']
+    };
+  }
   function baixar() {
-    var lista = linhasVisiveis(), cols = COLUNAS[st.visao].filter(function (c) { return !c.vendas || st.dados.resumo.vendasBase; });
-    var campo = function (v) { var s = String(v == null ? '' : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    var linhas = [cols.map(function (c) { return campo(c.nome); }).join(';')].concat(lista.map(function (r) {
-      return cols.map(function (c) {
-        var v = c.v(r);
-        if (st.visao === 'entregas' && c.id === 'local') return campo(localTxt(r) + (r.logradouro ? ' - ' + enderecoTxt(r) : ''));
-        if (st.visao === 'entregas' && c.id === 'status') return campo(r.rotuloStatus + (r.status === 'OUTRO_MANIFESTO' ? ' (' + r.manifestosFrete.join(', ') + ')' : ''));
-        if (st.visao === 'manifestos' && c.id === 'veredito') return campo(r.rotuloComparativo);
-        if (st.visao === 'manifestos' && c.id === 'diferenca') return r.diferencaAdicional === null ? '' : String(r.diferencaAdicional).replace('.', ',');
-        if (c.id === 'data') return campo(dataTxt(v) === '—' ? '' : SR.dataBr(v));
-        return c.num ? (v === null || v === undefined || v === '' ? '' : String(v).replace('.', ',')) : campo(c.t ? c.t(r) : v);
-      }).join(';');
-    }));
-    var blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy-' + st.visao + '.csv';
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-    SR.toast(lista.length + ' linhas exportadas.');
+    if (!st.dados || st.dados.vazio) return;
+    var botao = $('mbBaixar');
+    botao.disabled = true; botao.textContent = 'Gerando…';
+    var pronto = function () { botao.disabled = false; botao.textContent = 'Baixar Excel'; };
+    SRMotoboyExcel.biblioteca().then(function (ExcelJS) {
+      return SRMotoboyExcel.montar(ExcelJS, dadosDoExcel()).xlsx.writeBuffer();
+    }).then(function (buffer) {
+      var datas = st.dados.resumo.periodo;
+      var blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'motoboy' + (datas ? '-' + datas.de + '-a-' + datas.ate : '') + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+      pronto(); SR.toast('Excel gerado.');
+    }).catch(function (e) { pronto(); SR.toast(e && e.message ? e.message : 'Não consegui gerar o Excel.'); });
   }
 
   // ── contexto: período e fontes ─────────────────────────────────────────────

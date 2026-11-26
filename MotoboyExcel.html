@@ -1,0 +1,268 @@
+<script>
+/**
+ * Excel (.xlsx) da Análise de motoboy, com a identidade da Soreparos: aba Resumo (indicadores, pontos de atenção e evolução mensal)
+ * e uma aba por visão do detalhamento, com cabeçalho fixo, filtro, totais e as cores de situação da tela.
+ * montar() recebe a biblioteca ExcelJS e só os dados prontos: não lê a tela.
+ */
+(function () {
+  'use strict';
+  var BIBLIOTECA = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+
+  // cores do design system (Estilo.html)
+  var NAVY = '2A4063', ACCENT = '002233', VINHO = '66323F', BRANCO = 'FFFFFF', TEXTO = '1D1D1F', TEXTO_2 = '48484D', TEXTO_3 = '6B6B72';
+  var BORDA = 'E4E5EA', ZEBRA = 'FAFAFC', AFUNDADA = 'F0F1F4', SUAVE = 'EDF1F7';
+  var TONS = { ok: ['E8F5EC', '1B7A3A'], aviso: ['FFF4DF', '8A5300'], erro: ['FDECEA', 'B42318'], info: [SUAVE, NAVY], neutro: ['EFEFF2', '55555C'] };
+  var FORMATOS = { moeda: '"R$" #,##0.00;-"R$" #,##0.00;"R$" 0.00', saldo: '+"R$" #,##0.00;-"R$" #,##0.00;"R$" 0.00', inteiro: '#,##0', peso: '#,##0.00', data: 'dd/mm/yyyy' };
+
+  function cor(hex) { return { argb: 'FF' + hex }; }
+  function fundo(hex) { return { type: 'pattern', pattern: 'solid', fgColor: cor(hex) }; }
+  function fonte(extra) { var f = { name: 'Calibri', size: 10, color: cor(TEXTO) }; for (var k in extra) f[k] = k === 'color' ? cor(extra[k]) : extra[k]; return f; }
+  function risco(hex, estilo) { return { style: estilo || 'thin', color: cor(hex) }; }
+  var LINHA_FINA = { bottom: risco(BORDA) };
+
+  function vazio(v) { return v === null || v === undefined || v === ''; }
+  /** Data ISO → data do Excel (meia-noite em UTC, que é como o ExcelJS grava sem deslocar o dia). */
+  function dataExcel(iso) { return /^\d{4}-\d{2}-\d{2}/.test(iso || '') ? new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10))) : null; }
+  function numeroSeDer(v) { return /^\d{1,15}$/.test(String(v)) ? Number(v) : v; }
+
+  function celula(ws, linha, col, valor, estilo) {
+    var c = ws.getCell(linha, col);
+    c.value = vazio(valor) ? null : valor;
+    c.font = fonte(estilo && estilo.fonte);
+    c.alignment = { vertical: 'middle', horizontal: (estilo && estilo.alinhar) || 'left', wrapText: !!(estilo && estilo.quebra), indent: (estilo && estilo.recuo) || 0 };
+    if (estilo && estilo.fundo) c.fill = fundo(estilo.fundo);
+    if (estilo && estilo.borda) c.border = estilo.borda;
+    if (estilo && estilo.formato) c.numFmt = estilo.formato;
+    return c;
+  }
+
+  /** Faixa do topo de cada aba: logo, título, subtítulo e o filete vinho. */
+  function topo(wb, ws, logoId, nCols, titulo, subtitulo) {
+    ws.getRow(1).height = 38;
+    if (logoId === null) celula(ws, 1, 1, 'Soreparos', { fonte: { size: 18, bold: true, color: NAVY } });
+    else ws.addImage(logoId, { tl: { col: 0.1, row: 0.2 }, ext: { width: 156, height: 30 }, editAs: 'absolute' });
+    ws.getRow(2).height = 24; ws.getRow(3).height = 17; ws.getRow(4).height = 6;
+    celula(ws, 2, 1, titulo, { fonte: { size: 16, bold: true, color: ACCENT } });
+    celula(ws, 3, 1, subtitulo, { fonte: { color: TEXTO_3 } });
+    for (var i = 1; i <= nCols; i++) ws.getCell(4, i).border = { bottom: risco(VINHO, 'medium') };
+  }
+
+  function cabecalhoTabela(ws, linha, titulos, direita) {
+    ws.getRow(linha).height = 30;
+    titulos.forEach(function (t, i) {
+      celula(ws, linha, i + 1, t, { fonte: { bold: true, color: BRANCO }, fundo: NAVY, alinhar: direita(i) ? 'right' : 'left', quebra: true, borda: { bottom: risco(VINHO, 'medium') } });
+    });
+  }
+
+  function pagina(ws, titulo, linhaCabecalho) {
+    ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
+      margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.6, header: 0.2, footer: 0.3 } };
+    if (linhaCabecalho) ws.pageSetup.printTitlesRow = linhaCabecalho + ':' + linhaCabecalho;
+    ws.headerFooter = { oddFooter: '&L&8Soreparos · ' + titulo + '&R&8Página &P de &N' };
+  }
+
+  // ── abas de detalhamento ──────────────────────────────────────────────────
+  // Coluna: [título, largura, valor(r), tipo, opções]. opções: soma (entra no total) e tom(r) → ok | aviso | erro | neutro.
+  function colunasDe(visao, comVendas) {
+    var tomStatus = function (r) { return { COM_FRETE: 'ok', OUTRO_MANIFESTO: 'aviso', SEM_FRETE: 'erro' }[r.status]; };
+    var cols = {
+      manifestos: [
+        ['Data', 12, function (r) { return r.data; }, 'data'], ['Manifesto', 12, function (r) { return numeroSeDer(r.manifesto); }, 'id'],
+        ['Motorista', 34, function (r) { return r.motorista + ' (' + r.codMotorista + ')'; }],
+        ['Pedidos', 10, function (r) { return r.entregasSantri; }, 'inteiro', { soma: true }],
+        ['Com frete', 11, function (r) { return r.comFrete; }, 'inteiro', { soma: true }],
+        ['Sem frete', 11, function (r) { return r.semFrete + r.outroManifesto; }, 'inteiro', { soma: true }],
+        ['Frete dos pedidos', 15, function (r) { return r.naPlanilha ? r.tabela : null; }, 'moeda', { soma: true }],
+        ['Adicional (Santri)', 15, function (r) { return r.adicionalManual; }, 'moeda', { soma: true }],
+        ['Adicional − frete', 15, function (r) { return r.diferencaAdicional; }, 'saldo', { soma: true }],
+        ['Resultado', 24, function (r) { return r.rotuloComparativo; }, 'texto', { tom: function (r) { return r.nivelComparativo || 'neutro'; } }],
+        ['Valor pago (planilha)', 15, function (r) { return r.valorPago; }, 'moeda', { soma: true }],
+        ['Pago − adicional', 15, function (r) { return r.diferencaSantri; }, 'saldo', { soma: true }],
+        ['Status no Santri', 18, function (r) { return r.status; }]
+      ],
+      entregas: [
+        ['Data', 12, function (r) { return r.data; }, 'data'], ['Manifesto', 12, function (r) { return numeroSeDer(r.manifesto); }, 'id'],
+        ['Pedido', 13, function (r) { return numeroSeDer(r.pedidoTexto || r.pedido); }, 'id'], ['Cliente', 38, function (r) { return r.cliente; }],
+        ['Bairro', 22, function (r) { return r.bairro; }], ['Cidade', 18, function (r) { return r.cidade; }],
+        ['Endereço', 40, function (r) { return [r.logradouro, r.numero, r.complemento].filter(String).join(', '); }],
+        ['Rota', 16, function (r) { return r.rota; }], ['Peso (kg)', 11, function (r) { return r.peso; }, 'peso', { soma: true }],
+        ['Frete lançado?', 24, function (r) { return r.rotuloStatus + (r.status === 'OUTRO_MANIFESTO' ? ' (' + r.manifestosFrete.join(', ') + ')' : ''); }, 'texto', { tom: tomStatus }],
+        ['Frete do pedido', 14, function (r) { return r.custo; }, 'moeda', { soma: true }],
+        comVendas && ['Cobrado do cliente', 15, function (r) { return r.cobranca === 'COBRADO' ? r.freteCobrado : r.cobranca === 'NAO_COBRADO' ? 'não cobrado' : null; }, 'moeda', { soma: true }],
+        comVendas && ['Margem (cobrado − pago)', 15, function (r) { return r.margem; }, 'saldo', { soma: true }],
+        ['Tipo', 14, function (r) { return r.tipo; }],
+        ['Tarifa', 24, function (r) { return r.rotuloTarifa; }, 'texto', { tom: function (r) { return r.rotuloTarifa ? (TONS[r.nivelTarifa] ? r.nivelTarifa : 'neutro') : null; } }],
+        ['Motorista no Santri', 30, function (r) { return r.motorista; }], ['Linha na planilha', 11, function (r) { return r.linhaOrigem; }, 'id']
+      ],
+      locais: [
+        ['Local (bairro · cidade)', 42, function (r) { return r.local + (r.estado && r.estado !== 'DF' ? ' / ' + r.estado : ''); }], ['Rota', 26, function (r) { return r.rotas; }],
+        ['Entregas', 11, function (r) { return r.entregas; }, 'inteiro', { soma: true }], ['Com frete', 11, function (r) { return r.comFrete; }, 'inteiro', { soma: true }],
+        ['Em outro manifesto', 13, function (r) { return r.outroManifesto; }, 'inteiro', { soma: true }], ['Sem frete', 11, function (r) { return r.semFrete; }, 'inteiro', { soma: true }],
+        ['Custo lançado', 15, function (r) { return r.custo; }, 'moeda', { soma: true }], ['Peso (kg)', 13, function (r) { return r.peso; }, 'peso', { soma: true }]
+      ],
+      soNaPlanilha: [
+        ['Data', 12, function (r) { return r.data; }, 'data'], ['Manifesto', 12, function (r) { return numeroSeDer(r.manifesto); }, 'id'],
+        ['Pedido', 13, function (r) { return numeroSeDer(r.pedido); }, 'id'], ['Motorista (planilha)', 28, function (r) { return r.motorista; }],
+        ['Tipo', 14, function (r) { return r.tipo; }], ['Frete do pedido', 14, function (r) { return r.custo; }, 'moeda', { soma: true }],
+        ['Valor pago', 14, function (r) { return r.valorPago; }, 'moeda', { soma: true }], ['Por que aparece aqui', 58, function (r) { return r.motivoLista; }],
+        ['Linha na planilha', 11, function (r) { return r.linhaOrigem; }, 'id']
+      ]
+    };
+    return cols[visao].filter(Boolean);
+  }
+
+  var NUMERICOS = { moeda: true, saldo: true, inteiro: true, peso: true };
+
+  function abaLista(wb, logoId, aba, subtitulo, comVendas) {
+    var cols = colunasDe(aba.visao, comVendas), n = cols.length, CAB = 6;
+    var ws = wb.addWorksheet(aba.nome, { properties: { tabColor: cor(NAVY) }, views: [{ state: 'frozen', ySplit: CAB, xSplit: aba.visao === 'locais' ? 1 : 2, showGridLines: false }] });
+    cols.forEach(function (c, i) { ws.getColumn(i + 1).width = c[1]; });
+    topo(wb, ws, logoId, n, aba.titulo, subtitulo);
+    celula(ws, 5, 1, aba.nota, { fonte: { italic: true, color: aba.filtrada ? VINHO : TEXTO_3, bold: !!aba.filtrada } });
+    ws.getRow(5).height = 19;
+    cabecalhoTabela(ws, CAB, cols.map(function (c) { return c[0]; }), function (i) { return !!NUMERICOS[cols[i][3]]; });
+
+    aba.linhas.forEach(function (r, li) {
+      var linha = CAB + 1 + li, zebra = li % 2 ? ZEBRA : null;
+      ws.getRow(linha).height = 18;
+      cols.forEach(function (c, i) {
+        var tipo = c[3] || 'texto', opc = c[4] || {}, v = c[2](r);
+        var nivel = opc.tom ? opc.tom(r) : null, tom = nivel ? TONS[nivel] || TONS.neutro : null;
+        var est = { fundo: tom ? tom[0] : zebra, borda: LINHA_FINA, formato: FORMATOS[tipo], alinhar: NUMERICOS[tipo] ? 'right' : 'left', fonte: {} };
+        if (tom) est.fonte = { color: tom[1], bold: true };
+        if (tipo === 'data') v = dataExcel(v);
+        if (tipo === 'id') est.formato = '0';
+        if (tipo === 'saldo' && typeof v === 'number' && Math.abs(v) > 0.01) est.fonte = { color: TONS[v > 0 ? 'ok' : 'erro'][1], bold: true };
+        // no comparativo do Adicional, pagar a mais é o problema: a cor segue a tela, não o sinal
+        if (aba.visao === 'manifestos' && tipo === 'saldo') est.fonte = typeof v === 'number' && Math.abs(v) > 1 ? { color: TONS[v > 0 ? 'erro' : 'aviso'][1], bold: true } : {};
+        if (typeof v === 'string' && NUMERICOS[tipo]) est.fonte = { color: TEXTO_3, italic: true };
+        celula(ws, linha, i + 1, v, est);
+      });
+    });
+
+    var ultima = CAB + aba.linhas.length;
+    if (!aba.linhas.length) { celula(ws, CAB + 1, 1, 'Nada para mostrar.', { fonte: { italic: true, color: TEXTO_3 } }); pagina(ws, aba.titulo, CAB); return; }
+    ws.autoFilter = { from: { row: CAB, column: 1 }, to: { row: ultima, column: n } };
+
+    // totais com SUBTOTAL: acompanham o filtro aplicado dentro do Excel
+    var total = ultima + 1;
+    ws.getRow(total).height = 22;
+    cols.forEach(function (c, i) {
+      var opc = c[4] || {}, tipo = c[3] || 'texto', v = i === 0 ? 'Total' : null;
+      if (opc.soma) {
+        var letra = ws.getColumn(i + 1).letter, soma = aba.linhas.reduce(function (t, r) { var x = c[2](r); return t + (typeof x === 'number' ? x : 0); }, 0);
+        v = { formula: 'SUBTOTAL(109,' + letra + (CAB + 1) + ':' + letra + ultima + ')', result: Math.round(soma * 100) / 100 };
+      }
+      celula(ws, total, i + 1, v, { fonte: { bold: true, color: ACCENT }, fundo: SUAVE, formato: FORMATOS[tipo], alinhar: NUMERICOS[tipo] ? 'right' : 'left', borda: { top: risco(NAVY, 'medium') } });
+    });
+    pagina(ws, aba.titulo, CAB);
+  }
+
+  // ── aba Resumo ────────────────────────────────────────────────────────────
+  function abaResumo(wb, logoId, p) {
+    var V = p.comVendas;
+    var titulos = ['Mês', 'Manifestos', 'Pedidos', 'Pedidos sem frete', 'Frete mediano por pedido', 'Adicional (Santri)', 'Frete dos pedidos', 'Adicional − frete']
+      .concat(V ? ['Cobrado do cliente', 'Pago (casados)', 'Margem'] : []);
+    var n = Math.max(titulos.length, 8);
+    var ws = wb.addWorksheet('Resumo', { properties: { tabColor: cor(VINHO) }, views: [{ showGridLines: false }] });
+    for (var i = 1; i <= n; i++) ws.getColumn(i).width = i === 1 ? 18 : 16;
+    topo(wb, ws, logoId, n, 'Análise de motoboy', p.subtitulo);
+
+    function secao(linha, texto) {
+      ws.getRow(linha).height = 24;
+      celula(ws, linha, 1, texto, { fonte: { size: 12, bold: true, color: NAVY } });
+      for (var c = 1; c <= n; c++) ws.getCell(linha, c).border = { bottom: risco(BORDA, 'medium') };
+    }
+    function juntar(linha, de, ate, valor, estilo) { ws.mergeCells(linha, de, linha, ate); return celula(ws, linha, de, valor, estilo); }
+
+    // indicadores: quatro cartões de duas colunas
+    secao(6, 'Indicadores do período');
+    ws.getRow(7).height = 8; ws.getRow(8).height = 20; ws.getRow(9).height = 30; ws.getRow(10).height = 30;
+    p.indicadores.slice(0, 4).forEach(function (k, idx) {
+      var c = idx * 2 + 1, tom = TONS[k.tom] ? TONS[k.tom][1] : ACCENT, lado = risco(BRANCO, 'thick');
+      juntar(8, c, c + 1, k.rotulo.toUpperCase(), { fonte: { size: 9, bold: true, color: TEXTO_3 }, fundo: AFUNDADA, recuo: 1, borda: { top: risco(NAVY, 'thick'), left: lado, right: lado } });
+      juntar(9, c, c + 1, k.valor, { fonte: { size: 20, bold: true, color: tom }, fundo: AFUNDADA, recuo: 1, borda: { left: lado, right: lado } });
+      juntar(10, c, c + 1, k.sub, { fonte: { size: 9, color: TEXTO_2 }, fundo: AFUNDADA, recuo: 1, quebra: true, borda: { left: lado, right: lado } });
+    });
+
+    // pontos de atenção
+    var linha = 12;
+    secao(linha++, 'Pontos de atenção');
+    var NOMES = { erro: 'Crítico', aviso: 'A revisar', info: 'Informativo' };
+    if (!p.pontos.length) juntar(linha++, 1, n, 'Nenhum ponto de atenção neste período.', { fonte: { color: TONS.ok[1], bold: true }, fundo: TONS.ok[0], recuo: 1 });
+    else {
+      ws.getRow(linha).height = 20;
+      var cabP = { fonte: { bold: true, color: BRANCO }, fundo: NAVY };
+      celula(ws, linha, 1, 'Nível', cabP); juntar(linha, 2, 3, 'Ponto', cabP); celula(ws, linha, 4, 'Qtd.', { fonte: cabP.fonte, fundo: NAVY, alinhar: 'right' }); juntar(linha, 5, n, 'O que significa', { fonte: cabP.fonte, fundo: NAVY, recuo: 1 });
+      linha++;
+      p.pontos.forEach(function (pt) {
+        var tom = TONS[pt.nivel] || TONS.info;
+        ws.getRow(linha).height = 19;
+        celula(ws, linha, 1, NOMES[pt.nivel] || pt.nivel, { fonte: { bold: true, color: tom[1] }, fundo: tom[0], borda: LINHA_FINA, recuo: 1 });
+        juntar(linha, 2, 3, pt.titulo, { fonte: { bold: true }, borda: LINHA_FINA });
+        celula(ws, linha, 4, pt.n, { fonte: { bold: true }, borda: LINHA_FINA, formato: FORMATOS.inteiro, alinhar: 'right' });
+        juntar(linha, 5, n, pt.sub, { fonte: { color: TEXTO_2 }, borda: LINHA_FINA, recuo: 1 });
+        linha++;
+      });
+    }
+
+    // evolução mensal
+    linha++;
+    secao(linha++, 'Evolução mensal');
+    cabecalhoTabela(ws, linha++, titulos, function (i2) { return i2 > 0; });
+    var tipos = ['texto', 'inteiro', 'inteiro', 'inteiro', 'moeda', 'moeda', 'moeda', 'saldo'].concat(V ? ['moeda', 'moeda', 'saldo'] : []);
+    function linhaMes(m, estiloBase) {
+      var valores = [m.rotulo, m.manifestos, m.pedidos, m.semFrete, m.mediana === null ? '—' : m.mediana, m.adicional, m.frete, m.adicional - m.frete].concat(V ? [m.cobrado, m.pago, m.margem] : []);
+      ws.getRow(linha).height = 19;
+      valores.forEach(function (v, j) {
+        if (typeof v === 'number') v = Math.round(v * 100) / 100;
+        var est = { formato: FORMATOS[tipos[j]], alinhar: j ? 'right' : 'left', fundo: estiloBase.fundo, borda: estiloBase.borda, fonte: { bold: !!estiloBase.negrito || j === 0 } };
+        if (j === 7 && Math.abs(v) > 0.01) est.fonte = { bold: true, color: TONS[v > 0 ? 'erro' : 'aviso'][1] };
+        if (j === 10 && v < -0.01) est.fonte = { bold: true, color: TONS.aviso[1] };
+        celula(ws, linha, j + 1, v, est);
+      });
+      linha++;
+    }
+    p.meses.forEach(function (m, idx) { linhaMes(m, { fundo: idx % 2 ? ZEBRA : null, borda: LINHA_FINA }); });
+    linhaMes(p.total, { fundo: SUAVE, negrito: true, borda: { top: risco(NAVY, 'medium') } });
+    p.notas.forEach(function (t) {
+      ws.getRow(linha).height = 28;
+      juntar(linha++, 1, n, t, { fonte: { size: 9, italic: true, color: TEXTO_3 }, quebra: true });
+    });
+    pagina(ws, 'Análise de motoboy');
+  }
+
+  /**
+   * @param {Object} ExcelJS biblioteca
+   * @param {Object} p {logo (data URL png), subtitulo, comVendas, indicadores [{rotulo, valor, sub, tom}], pontos [{nivel, n, titulo, sub}],
+   *   meses e total [{rotulo, manifestos, pedidos, semFrete, mediana, adicional, frete, cobrado, pago, margem}], notas [texto],
+   *   abas [{visao, nome, titulo, nota, filtrada, linhas}]}
+   * @return {Object} a pasta de trabalho do ExcelJS
+   */
+  function montar(ExcelJS, p) {
+    var wb = new ExcelJS.Workbook();
+    wb.creator = 'Soreparos · Controle de terceirizados'; wb.title = 'Análise de motoboy'; wb.created = new Date();
+    var logoId = /^data:image\/png;base64,/.test(p.logo || '') ? wb.addImage({ base64: p.logo, extension: 'png' }) : null;
+    abaResumo(wb, logoId, p);
+    p.abas.forEach(function (a) { abaLista(wb, logoId, a, p.subtitulo, p.comVendas); });
+    return wb;
+  }
+
+  var carregando = null;
+  /** A biblioteca só é baixada no primeiro clique em "Baixar Excel". */
+  function biblioteca() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    if (carregando) return carregando;
+    carregando = new Promise(function (certo, errado) {
+      var s = document.createElement('script');
+      s.src = BIBLIOTECA;
+      s.onload = function () { certo(window.ExcelJS); };
+      s.onerror = function () { carregando = null; s.remove(); errado(new Error('Não consegui carregar o gerador de Excel. Confira a internet e tente de novo.')); };
+      document.head.appendChild(s);
+    });
+    return carregando;
+  }
+
+  window.SRMotoboyExcel = { montar: montar, biblioteca: biblioteca };
+})();
+</script>
