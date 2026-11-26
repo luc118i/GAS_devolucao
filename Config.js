@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-25 r24 (motoboy: nova visão de auditoria)',
+  VERSAO: '2026-11-26 r25 (motoboy: frete mediano e Excel)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
