@@ -143,11 +143,22 @@
     st.sincronizando = sim;
     [].forEach.call(document.querySelectorAll('.btn-sync, #btnSyncFrete'), function (b) { b.disabled = sim; b.classList.toggle('girando', sim); });
   }
+  var timerSync;
+  /** Aparência do botão Sincronizar da barra: pronto (''), 'sincronizando', 'ok' ou 'erro'. */
+  function estadoSync(estado) {
+    var b = SR.$('btnSincronizar');
+    clearTimeout(timerSync);
+    b.setAttribute('data-estado', estado);
+    b.querySelector('.rotulo-sync').textContent = { sincronizando: 'Sincronizando…', ok: 'Sincronizado', erro: 'Erro ao sincronizar' }[estado] || 'Sincronizar';
+    if (estado === 'ok') timerSync = setTimeout(function () { estadoSync(''); }, 4000);   // o erro fica visível até a próxima tentativa
+  }
   function sincronizar(forcar) {
     if (st.sincronizando) return;
     ocupado(true);
+    estadoSync('sincronizando');
     SR.chamar('sincronizarFrete', [forcar === true], 'Lendo a planilha de frete…').then(function (r) {
       ocupado(false);
+      estadoSync('ok');
       var de = r.desde ? ' (desde ' + SR.dataBr(r.desde).slice(0, 5) + ')' : '';
       if (!r.gravou) { SR.toast('Frete do mês atual' + de + ' já estava em dia.'); atualizarLeitura(r.quando); return; } // nada novo: não recarrega a tela
       SR.toast(r.baseInicial ? SR.inteiro(r.novos) + ' pedidos lidos pela primeira vez.' : 'Frete do mês atual' + de + ': ' + r.novos + ' pedidos novos, ' + r.alteradas + ' alterados, ' + r.removidas + ' removidos.');
@@ -155,6 +166,7 @@
     }).catch(function (e) {
       ocupado(false);
       var texto = SR.erroServidor(e);
+      estadoSync(/forçada/.test(texto) ? '' : 'erro');
       if (/forçada/.test(texto)) {
         SR.abrirModal('Muitas linhas sumiram da planilha de frete', [SR.msg('aviso', texto)], [SR.botao('Cancelar', 'leve', SR.fecharModal), SR.botao('Sincronizar mesmo assim', 'primario', function () { SR.fecharModal(); sincronizar(true); })]);
       } else SR.abrirModal('Não foi possível sincronizar', [SR.msg('erro', texto)], [SR.botao('Fechar', 'primario', SR.fecharModal)]);

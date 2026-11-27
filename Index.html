@@ -17,7 +17,6 @@
         <span class="marca-divisor" aria-hidden="true"></span>
         <span class="marca-nome"><?= CONFIG.NOME_APP ?></span>
       </button>
-      <div class="app-bar-direita">
           <div class="nav-semana" id="navPeriodo" title="Calendário de análise: vale para a lista de manifestos e para a auditoria de frete">
             <button type="button" class="btn-icone" id="btnAnterior" aria-label="Período anterior">
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -61,9 +60,10 @@
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
+      <div class="app-bar-direita">
         <button type="button" class="btn leve pequeno btn-sync" id="btnSincronizar" title="Lê a planilha de frete do mês atual">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 01-11.3 4.4M3.5 10a6.5 6.5 0 0111.3-4.4M15 2.5v3.3h-3.3M5 17.5v-3.3h3.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span class="rotulo-sync">Sincronizar</span>
+          <span class="rotulo-sync" aria-live="polite">Sincronizar</span>
         </button>
         <span class="perfil" id="perfil" title="">
           <span class="avatar" id="avatar" aria-hidden="true">·</span>
@@ -76,35 +76,35 @@
   <main id="conteudo">
     <!-- ═══════════════ HOME — Manifestos por semana ═══════════════ -->
     <div class="pagina" id="viewHome">
-      <div class="pagina-topo">
+      <div class="home-topo">
         <div>
           <h1>Manifestos por semana</h1>
-          <p id="homeSub">Total por terceiro no período do calendário de análise (barra de cima), pela data de cadastro do manifesto</p>
+          <p id="homeSub">Acompanhamento dos manifestos, valores e situações dos transportadores terceirizados no período selecionado.</p>
         </div>
-        <div class="pagina-acoes">
-          <button type="button" class="btn leve" id="btnFrete">Auditoria de frete</button>
-          <button type="button" class="btn leve" id="btnCobertura">Cobertura de frete</button>
-          <button type="button" class="btn leve" id="btnMotoboy">Análise de motoboy</button>
-          <button type="button" class="btn leve" id="btnNotas">Notas fiscais</button>
-          <button type="button" class="btn leve" id="btnHistorico">Importações</button>
-          <button type="button" class="btn primario" id="btnImportar">
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 13V3.5M6.5 7L10 3.5 13.5 7M4 13v2.5A1.5 1.5 0 005.5 17h9a1.5 1.5 0 001.5-1.5V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Importar relatório
-          </button>
-        </div>
+        <button type="button" class="btn primario" id="btnImportar">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 13V3.5M6.5 7L10 3.5 13.5 7M4 13v2.5A1.5 1.5 0 005.5 17h9a1.5 1.5 0 001.5-1.5V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Importar relatório
+        </button>
       </div>
+      <nav class="home-ferramentas" aria-label="Ferramentas">
+        <button type="button" class="ferramenta" id="btnFrete"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.8l5.8 2.2v4.4c0 3.7-2.5 6.4-5.8 7.8-3.3-1.4-5.8-4.1-5.8-7.8V5z"/><path d="M7.4 9.9l1.9 1.9 3.4-3.6"/></svg>Auditoria de frete</button>
+        <button type="button" class="ferramenta" id="btnCobertura"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3a7 7 0 1 0 7 7h-7z"/><path d="M12.8 2.9a7 7 0 0 1 4.3 4.3h-4.3z"/></svg>Cobertura de frete</button>
+        <button type="button" class="ferramenta" id="btnMotoboy"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="14" r="2.7"/><circle cx="15" cy="14" r="2.7"/><path d="M5 14l3.2-5.5h4.3L15 14M8.2 8.5L10 14H7.7M11.5 5.5h1.8l-.8 3"/></svg>Análise de motoboy</button>
+        <button type="button" class="ferramenta" id="btnNotas"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10v14l-2-1.3-1.5 1.3-1.5-1.3L8.5 17 7 15.7 5 17z"/><path d="M7.5 7h5M7.5 10h5"/></svg>Notas fiscais</button>
+        <button type="button" class="ferramenta" id="btnHistorico"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.8 10a6.2 6.2 0 1 0 1.9-4.5L3.8 7.3"/><path d="M3.8 3.8v3.5h3.5M10 6.8V10l2.3 1.6"/></svg>Importações</button>
+      </nav>
 
       <div id="homeAviso"></div>
 
-      <div class="filtros" role="search">
-        <div class="campo-busca">
+      <section class="kpis" id="homeIndicadores" aria-label="Resumo operacional do período"></section>
+
+      <div class="home-barra">
+        <div class="campo-busca" role="search">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           <input type="search" id="buscaHome" placeholder="Buscar terceiro, placa, motorista…" aria-label="Buscar nos terceiros do período">
         </div>
+        <div class="resumo-lista" id="homeResumo" aria-live="polite"></div>
       </div>
-
-      <div class="indicadores" id="homeIndicadores"></div>
-      <div class="resumo-lista" id="homeResumo" aria-live="polite"></div>
       <div class="lista-ocorrencias" id="homeLista" aria-busy="false"></div>
     </div>
 
