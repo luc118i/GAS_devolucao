@@ -90,6 +90,11 @@ function criarAmbiente(inicial) {
   ctx.repoFreteVendasPronto_ = () => true;
   ctx.repoLerFreteVendas_ = () => (base.freteVendas || []).map(x => clonar(x));
   ctx.repoGravarFreteVendas_ = finais => { base.freteVendas = clonar(finais); };
+  ctx.repoCoberturaPronto_ = () => true;
+  ctx.repoLerCobEntregas_ = () => clonar(base.cobEntregas || []);
+  ctx.repoGravarCobEntregas_ = finais => { base.cobEntregas = clonar(finais); };
+  ctx.repoLerCobVendas_ = () => clonar(base.cobVendas || []);
+  ctx.repoGravarCobVendas_ = finais => { base.cobVendas = clonar(finais); };
   ctx.repoMotoboyPronto_ = () => true;
   ctx.repoLerMotoboy_ = () => (base.motoboy || []).map(x => clonar(x));
   ctx.repoGravarMotoboy_ = finais => { base.motoboy = clonar(finais); };

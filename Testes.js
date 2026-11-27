@@ -494,10 +494,15 @@ function testarRegras() {
   igual('frete cobrado: lê só pedidos (PED), normaliza o número e pega período e "omitir sem frete"', [ehRelatorioFreteVendas(linFV), relFV.pedidos.length, relFV.devolucoes, relFV.pedidos[0].pedido, relFV.pedidos[0].valorFrete, relFV.pedidos[0].data, relFV.periodo, relFV.omitiuSemFrete, relFV.emitido],
     [true, 2, 1, '6696744', 60, '2026-11-17', { de: '2026-11-01', ate: '2026-11-25' }, true, '25/11/2026 11:51:01']);
   igual('frete cobrado: o relatório de manifestos não é confundido com ele', ehRelatorioFreteVendas(linMoto), false);
-  var vFV = indexarFreteVendas(linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' }), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true }]);
+  var vFV = indexarFreteVendas(linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' }), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true, todasLojas: true }]);
   igual('frete cobrado: cobrado, frete zero, fora do relatório coberto, perto do início do período e sem base',
     [cobrancaDoPedido('6696744', '2026-11-17', vFV).status, cobrancaDoPedido('6696728', '2026-11-17', vFV).status, cobrancaDoPedido('999', '2026-11-20', vFV).status, cobrancaDoPedido('999', '2026-11-05', vFV).status, cobrancaDoPedido('999', '2026-10-20', vFV).status, cobrancaDoPedido('1', '2026-11-20', null).status],
     ['COBRADO', 'NAO_COBRADO', 'NAO_COBRADO', 'SEM_DADO', 'SEM_DADO', 'SEM_BASE']);
+  var linhasSia = linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' });
+  var statusCom = function (cob) { return cobrancaDoPedido('999', '2026-11-20', indexarFreteVendas(linhasSia, [cob])).status; };
+  igual('frete cobrado: relatório sem todas as lojas (ou cobertura antiga) não transforma ausência em "sem frete"',
+    [relFV.todasLojas, statusCom({ de: '2026-11-01', ate: '2026-11-25', omitiu: true, todasLojas: false }), statusCom({ de: '2026-11-01', ate: '2026-11-25', omitiu: true })],
+    [false, 'SEM_DADO', 'SEM_DADO']);
   var fvGrav = linhasFreteVendas(relFV, { quando: 'q', usuario: 'u', arquivo: 'a' });
   var mFV = mesclarFreteVendas(fvGrav, linhasFreteVendas({ pedidos: [Object.assign({}, relFV.pedidos[0], { valorFrete: 70 }), relFV.pedidos[1], { pedido: '777', data: '2026-11-19', cliente: 'Z', valorPedido: 1, tipoFrete: 'FOB', valorFrete: 10, pct: 1, vendedor: '', empresa: 'SIA' }] }, { quando: 'q2', usuario: 'u', arquivo: 'b' }));
   igual('frete cobrado: reimportar substitui o pedido que mudou, mantém o igual e soma o novo', [mFV.resumo.atualizados, mFV.resumo.iguais, mFV.resumo.novos, mFV.finais.length, mFV.finais.filter(function (l) { return l.chave === '6696744'; })[0].valorFrete], [1, 1, 1, 3, 70]);
@@ -506,7 +511,7 @@ function testarRegras() {
     entregas: ['6696744', '6696728', '6696999'].map(function (p, i) { return { entrega: String(i), manifesto: 900001, data: '2026-11-17', motorista: 'MOTOBOY', pedido: p, pedidoTexto: p, cliente: 'C' + i, peso: 1, bairro: 'ASA SUL', cidade: 'BRASILIA' }; }) };
   var frMg = [{ manifesto: 900001, pedido: '6696744', data: '2026-11-17', tipo: 'ENTREGA', custo: 55, valor: 55, motorista: 'MOTOBOY', linhaOrigem: 1, situacao: 'Ativo' },
     { manifesto: 900001, pedido: '6696728', data: '2026-11-17', tipo: 'ENTREGA', custo: 40, valor: 40, motorista: 'MOTOBOY', linhaOrigem: 2, situacao: 'Ativo' }];
-  var vMg = indexarFreteVendas(fvGrav.concat(linhasFreteVendas({ pedidos: [{ pedido: '6696999', data: '2026-11-17', cliente: 'D', valorPedido: 1, tipoFrete: 'FOB', valorFrete: 60, pct: 1, vendedor: '', empresa: 'SIA' }] }, { quando: 'q', usuario: 'u', arquivo: 'a' })), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true }]);
+  var vMg = indexarFreteVendas(fvGrav.concat(linhasFreteVendas({ pedidos: [{ pedido: '6696999', data: '2026-11-17', cliente: 'D', valorPedido: 1, tipoFrete: 'FOB', valorFrete: 60, pct: 1, vendedor: '', empresa: 'SIA' }] }, { quando: 'q', usuario: 'u', arquivo: 'a' })), [{ de: '2026-11-01', ate: '2026-11-25', omitiu: true, todasLojas: true }]);
   var cMg = cruzarMotoboyComFrete(relMg, frMg, vMg);
   igual('frete cobrado: cobrança, frete pago e margem por pedido', cMg.entregas.map(function (e) { return [e.cobranca, e.freteCobrado, e.fretePago, e.margem].join('/'); }), ['COBRADO/60/55/5', 'NAO_COBRADO/0/40/-40', 'COBRADO/60//']);
   igual('frete cobrado: resumo da margem e dos pontos de auditoria', [cMg.resumo.vendasBase, cMg.resumo.margemQtd, cMg.resumo.margemTotal, cMg.resumo.qtdPagoSemCobrar, cMg.resumo.valorPagoSemCobrar, cMg.resumo.qtdPagoAcima, cMg.resumo.qtdCobradoSemFrete, cMg.resumo.valorCobradoSemFrete], [true, 2, -35, 1, 40, 0, 1, 60]);
@@ -531,6 +536,59 @@ function testarRegras() {
     cruzM.soNaPlanilha.map(function (x) { return x.pedido; }), ['6611111', '6622222']);
   igual('motoboy: resumo e agrupamento por local', [cruzM.resumo.entregas, cruzM.resumo.comFrete, cruzM.resumo.outroManifesto, cruzM.locais[0].local, cruzM.locais[0].entregas], [3, 2, 1, 'ASA NORTE · BRASILIA', 2]);
   igual('motoboy: arquivo sem motoboy avisa em vez de falhar', interpretarEntregasMotoboy(linMoto.slice(0, 2).concat([linMoto[5]])).avisos.length, 1);
+
+  // ── cobertura de frete (todos os motoristas) ──
+  var man = function (n, adicional, status) { return { manifesto: n, data: '2026-11-20', status: status || 'Baixado', adicionalManual: adicional }; };
+  var ent = function (m, p, peso) { return { manifesto: m, pedido: p, data: '2026-11-20', peso: peso }; };
+  var vCb = { tem: true, cobertura: [{ de: '2026-10-01', ate: '2026-11-25', omitiu: true }], porPedido: { A: { valorFrete: 100 }, B: { valorFrete: 60 }, C: { valorFrete: 10 }, D: { valorFrete: 10 } } };
+  var relCb = { manifestos: [man(1, 70), man(2, 50), man(3, 80), man(4, 80), man(5, null), man(6, 40), man(7, 90, 'Cancelado')],
+    entregas: [ent(1, 'A', 200), ent(1, 'A', 100), ent(2, 'A', 100), ent(7, 'A', 999), ent(2, 'B', 5), ent(3, 'C', 1), ent(4, 'D', 1), ent(5, 'E', 1)] };
+  var cb = auditarCoberturaFrete(relCb, vCb, { A: 40, B: 0, C: 500, D: -20 });
+  igual('cobertura: pedido em duas viagens divide pelo peso (linhas do mesmo manifesto somam; cancelado não entra)',
+    cb.pedidos.filter(function (p) { return p.pedido === 'A'; }).map(function (p) { return [p.manifesto, p.parte, p.freteCobrado, p.lucro, p.viagens]; }), [[1, 0.75, 75, 30, 2], [2, 0.25, 25, 10, 2]]);
+  igual('cobertura: situação de cada manifesto', cb.manifestos.map(function (m) { return m.situacao; }), ['SE_PAGA', 'SE_PAGA', 'COBERTO_LUCRO', 'PREJUIZO', 'SEM_CUSTO', 'SEM_VENDA']);
+  igual('cobertura: saldo do frete, resultado depois de pagar e lucro que já era negativo',
+    [cb.manifestos[0].saldoFrete, cb.manifestos[0].resultado, cb.manifestos[2].saldoFrete, cb.manifestos[2].resultado, cb.manifestos[3].resultado, cb.manifestos[3].lucroJaNegativo], [5, -40, -70, 420, -100, true]);
+  igual('cobertura: totais só do que dá para comparar', [cb.resumo.cancelados, cb.resumo.qtdComSaldo, cb.resumo.cobrado, cb.resumo.pago, cb.resumo.saldoFrete, cb.resumo.qtdComResultado, cb.resumo.resultado], [1, 4, 180, 280, -100, 4, 240]);
+  var cbSemLucro = auditarCoberturaFrete(relCb, vCb);
+  igual('cobertura: sem o lucro não afirma prejuízo', [cbSemLucro.manifestos[2].situacao, cbSemLucro.manifestos[2].resultado, cbSemLucro.manifestos[0].situacao], ['FALTA_FRETE', null, 'SE_PAGA']);
+  var cbSemBase = auditarCoberturaFrete({ manifestos: [man(1, 70)], entregas: [ent(1, 'A', 1)] }, null);
+  igual('cobertura: sem o frete cobrado fica incompleto, sem saldo', [cbSemBase.manifestos[0].situacao, cbSemBase.manifestos[0].saldoFrete, cbSemBase.resumo.qtdComSaldo], ['INCOMPLETO', null, 0]);
+  var cbIgual = auditarCoberturaFrete({ manifestos: [man(1, 10), man(2, 10)], entregas: [ent(1, 'A', null), ent(2, 'A', 3)] }, vCb);
+  igual('cobertura: sem o peso de uma viagem divide por igual e avisa', cbIgual.pedidos.map(function (p) { return [p.parte, p.rateioPorIgual]; }), [[0.5, true], [0.5, true]]);
+
+  var linVL = [['Santri ADM'], ['Tipo', 'Id', 'Data/hora recebimento', 'Frete', 'Vlr. líquido', 'Custo', 'Empresa', 'Pedido da devolução'],
+    ['PED', '6551614', '01/08/26 08:24:15', '90', '2200', '2255.2709', '1 - SIA', ''], ['', '193743', 'PORTA', '', '1'],
+    ['Tipo', 'Id', 'Data/hora recebimento'], ['PED', '6.495.854', '01/08/26 12:11:02', '', '30', '27.1571', '3 - LIVEN', ''],
+    ['DEV', '521370', '02/08/26 06:46:58', '', '265.22', '279.0024', '1 - SIA', '6.551.614']];
+  var vl = interpretarVendasLucro(linVL);
+  igual('vendas: lucro é líquido menos custo, frete vazio é zero e a devolução fica à parte',
+    [vl.pedidos.map(function (p) { return [p.pedido, p.data, p.valorFrete, p.lucro]; }), vl.devolucoes.map(function (d) { return d.pedidoOrigem; }), vl.periodo, vl.invalidos],
+    [[['6551614', '2026-08-01', 90, -55.27], ['6495854', '2026-08-01', 0, 2.84]], ['6551614'], { de: '2026-08-01', ate: '2026-08-01' }, 0]);
+  var fcv = freteCobradoDasVendas(interpretarVendasLucro(linVL.concat([['PED', '7000001', '02/08/26 10:00:00', '', '10', '5', '4 - LIVEN', '']])), { '6495854': true });
+  igual('vendas como frete cobrado: guarda quem tem frete e o sem frete que está nas entregas, sem deduzir nada por ausência',
+    [ehRelatorioVendasLucro(linVL), ehRelatorioFreteVendas(linVL), fcv.pedidos.map(function (p) { return [p.pedido, p.valorFrete, p.pct]; }), fcv.omitiuSemFrete, fcv.devolucoes],
+    [true, false, [['6551614', 90, 4.09], ['6495854', 0, 0]], false, 1]);
+  lanca('vendas: outro arquivo é recusado', function () { interpretarVendasLucro([['Entrada', 'Fornecedor']]); }, 'vendas e devoluções');
+
+  var linDv = [['Empresa', 'Manifesto', 'Data de cadastro', 'Status', 'Motorista'], ['1 - SIA', '1001', '10/11/2026 08:00:00', 'Baixado', '125.577 - MOTOBOY'],
+    ['Entrega', 'Cliente', 'Pedido'], ['1', 'A', '6000001'], ['Devolução', 'Número nota', 'Cliente', 'Pedido'], ['530030', '9', 'B', '6000002'],
+    ['1 - SIA', '1002', '10/11/2026 09:00:00', 'Baixado', '125.577 - MOTOBOY'], ['Entrega', 'Cliente', 'Pedido'], ['2', 'C', '6000003']];
+  igual('motoboy: a seção Devolução do manifesto não vira entrega e a seguinte volta a ser lida',
+    interpretarEntregasMotoboy(linDv).entregas.map(function (e) { return [e.manifesto, e.pedido]; }), [[1001, '6000001'], [1002, '6000003']]);
+
+  var relG = { manifestos: relCb.manifestos, entregas: relCb.entregas };
+  var linG = linhasCoberturaEntregas(relG, { quando: 'q', arquivo: 'a' });
+  var vendaG = function (p, frete, lucro) { return { tipo: 'PED', pedido: p, data: '2026-11-19', empresa: 'SIA', frete: frete, liquido: 1000 + lucro, custo: 1000 }; };
+  var vendasG = [vendaG('A', 100, 40), vendaG('B', 60, 0), vendaG('C', 10, 500), vendaG('D', 10, -20), { tipo: 'DEV', pedido: '9', pedidoOrigem: 'C' }];
+  var mc = montarCobertura(linG, vendasG, [], '2026-11-01', '2026-11-30');
+  igual('cobertura guardada: ida e volta dá o mesmo resultado, soma o peso por viagem e marca a devolução',
+    [linG.length, mc.manifestos.map(function (m) { return m.situacao; }), mc.resumo.saldoFrete, mc.resumo.resultado, mc.comDevolucao, mc.manifestos[2].devolucoes],
+    [8, ['SE_PAGA', 'SE_PAGA', 'COBERTO_LUCRO', 'PREJUIZO', 'SEM_CUSTO', 'SEM_VENDA'], -100, 240, 1, 1]);
+  var mesc = mesclarCobertura(linG, linhasCoberturaEntregas({ manifestos: [man(1, 99), man(2, 50)], entregas: [ent(1, 'A', 300), ent(2, 'A', 100), ent(2, 'B', 5)] }, { quando: 'q2', arquivo: 'b' }), CAMPOS_COB_ENTREGA, 'manifesto');
+  igual('cobertura guardada: o manifesto reimportado substitui o antigo e o igual não muda',
+    [mesc.resumo, mesc.finais.length, mesc.finais.filter(function (l) { return l.manifesto === 2; })[0].importadoEm], [{ novos: 0, atualizados: 1, iguais: 1 }, 8, 'q']);
+  igual('cobertura: tipo de custo vem do rodapé', [tipoCustoDoRelatorio([['x'], ['Tipo de custo de compra: Custo comercial']]), tipoCustoDoRelatorio([['x']])], ['Custo comercial', '']);
 
   var texto = (falhas.length ? 'FALHOU ' + falhas.length + ' de ' : '') + (ok + falhas.length) + (falhas.length ? '' : '/' + ok) + ' testes' + (falhas.length ? ':\n  ' + falhas.join('\n  ') : ' OK');
   console.log(texto);

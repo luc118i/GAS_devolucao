@@ -28,9 +28,10 @@ function chavePedido_(v) {
 /**
  * Lê o relatório e guarda só os manifestos dos motoboys e as entregas deles.
  * @param {Array<Array<string>>} linhas  linhas da primeira aba (com `.linha`)
+ * @param {boolean=} todos  guarda os manifestos de todos os motoristas (cobertura de frete)
  * @return {{emitido: string, manifestos: Object[], entregas: Object[], outrosManifestos: number, temEntregas: boolean, avisos: string[]}}
  */
-function interpretarEntregasMotoboy(linhas) {
+function interpretarEntregasMotoboy(linhas, todos) {
   var todas = {};
   CAMPOS.forEach(function (c) { todas[c.id] = c.titulo; });
   var iCab = -1;
@@ -52,11 +53,13 @@ function interpretarEntregasMotoboy(linhas) {
     if (chaveCabecalho(primeira) === 'ENTREGA' && r.map(chaveCabecalho).indexOf('PEDIDO') >= 0) {
       mapaE = mapearCabecalhos(r, TITULOS_ENTREGA_SANTRI_).mapa; temEntregas = true; continue;
     }
+    // Seção "Devolução" do manifesto (coleta no cliente): outras colunas, e o número da devolução não é entrega. Fica de fora.
+    if (chaveCabecalho(primeira) === 'DEVOLUCAO') { mapaE = null; continue; }
     // Manifesto: número inteiro na coluna Manifesto e uma data válida em Data de cadastro (a linha de entrega tem o cliente nesse lugar).
     var numero = inteiroBR(celula(r, mapaM, 'manifesto')), dia = dataHoraBR(celula(r, mapaM, 'cadastro'));
     if (numero !== null && numero > 0 && Math.round(numero) === numero && dia && !dia.invalida) {
       var mot = separarCodigoNome(celula(r, mapaM, 'motorista'));
-      if (!ehMotoboyDoSantri_(mot.codigo)) { atual = null; outros++; continue; }
+      if (!todos && !ehMotoboyDoSantri_(mot.codigo)) { atual = null; outros++; continue; }
       var emp = separarCodigoNome(celula(r, mapaM, 'empresa'));
       atual = {
         manifesto: Math.round(numero), empresa: emp.codigo || '', cadastro: dia.texto, data: dia.iso, status: textoSeguro(celula(r, mapaM, 'status'), 60),

@@ -1,0 +1,127 @@
+<script>
+/**
+ * Leitura do .ods no navegador, em pedaços. Os relatórios da cobertura passam de 100 MB abertos, mais do que o Apps Script aguenta:
+ * aqui o arquivo é aberto no computador de quem importa e só as linhas que o app usa são enviadas. Quem interpreta as linhas é o
+ * servidor (os mesmos leitores testados); este arquivo não conhece as colunas.
+ */
+(function () {
+  'use strict';
+
+  function entidades(s) {
+    return s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, function (m, e) {
+      var k = e.toLowerCase();
+      if (k === 'lt') return '<';
+      if (k === 'gt') return '>';
+      if (k === 'amp') return '&';
+      if (k === 'quot') return '"';
+      if (k === 'apos') return "'";
+      return String.fromCodePoint(k.charAt(1) === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
+    });
+  }
+
+  var RE_CELULA = /<table:(?:covered-)?table-cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/table:(?:covered-)?table-cell>)/g;
+  var RE_PARAGRAFO = /<text:p\b[^>]*?(?:\/>|>([\s\S]*?)<\/text:p>)/g;
+
+  /** Células de uma linha, como texto. Número usa o valor exato do arquivo (office:value). */
+  function celulasDaLinha(xml) {
+    var celulas = [], c, p;
+    RE_CELULA.lastIndex = 0;
+    while ((c = RE_CELULA.exec(xml))) {
+      var repete = Number((/table:number-columns-repeated="(\d+)"/.exec(c[1]) || [])[1]) || 1;
+      var valor = /office:value-type="(?:float|currency|percentage)"/.test(c[1]) ? (/office:value="([^"]*)"/.exec(c[1]) || [])[1] || '' : '';
+      if (valor === '' && c[2]) {
+        var partes = [];
+        RE_PARAGRAFO.lastIndex = 0;
+        while ((p = RE_PARAGRAFO.exec(c[2]))) partes.push(entidades(String(p[1] || '').replace(/<text:s\b[^>]*\/>/g, ' ').replace(/<[^>]+>/g, '')));
+        valor = partes.join('\n').trim();
+      }
+      if (repete > 80 && !valor) continue;
+      for (var i = 0; i < Math.min(repete, 80); i++) celulas.push(valor);
+    }
+    while (celulas.length && celulas[celulas.length - 1] === '') celulas.pop();
+    return celulas;
+  }
+
+  /**
+   * Fica só com o que os leitores usam. Vendas: o topo, o primeiro cabeçalho, os pedidos, as devoluções e o rodapé de filtros.
+   * Manifestos: tudo que tem a primeira célula preenchida (ficam de fora as linhas de produto e as observações de entrega).
+   */
+  function seletor() {
+    var linhas = [], vendas = false, rodape = false, n = 0;
+    return {
+      linhas: linhas,
+      receber: function (c) {
+        if (!c.length) return;
+        n++;
+        var a = String(c[0]).trim();
+        if (!vendas && a === 'Tipo' && c.indexOf('Custo') >= 0) { vendas = true; linhas.push(c); return; }
+        if (vendas) {
+          if (/^filtros selecionados/i.test(a)) rodape = true;
+          if (a === 'PED' || a === 'DEV' || rodape) linhas.push(c);
+          return;
+        }
+        if (n <= 10 || (a && !/^(Observação|Motivo retorno)/i.test(a))) linhas.push(c);
+      }
+    };
+  }
+
+  /** Posição dos dados do content.xml dentro do .ods (que é um .zip). */
+  function acharConteudo(buf) {
+    var v = new DataView(buf), fim = -1;
+    for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (v.getUint32(i, true) === 0x06054b50) { fim = i; break; }
+    if (fim < 0) throw new Error('Este arquivo não é um .ods completo. Espere o Santri terminar de salvar e escolha o arquivo de novo.');
+    var total = v.getUint16(fim + 10, true), p = v.getUint32(fim + 16, true);
+    for (var n = 0; n < total; n++) {
+      var tamNome = v.getUint16(p + 28, true), nome = new TextDecoder().decode(new Uint8Array(buf, p + 46, tamNome));
+      if (nome === 'content.xml') {
+        var local = v.getUint32(p + 42, true), ini = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        return { metodo: v.getUint16(p + 10, true), dados: new Uint8Array(buf, ini, v.getUint32(p + 20, true)) };
+      }
+      p += 46 + tamNome + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    throw new Error('Não achei o conteúdo do arquivo. Envie o relatório em .ods, como sai do Santri.');
+  }
+
+  /**
+   * @param {ArrayBuffer} buf  o arquivo .ods
+   * @param {function(number)=} andamento  quantidade de MB já lidos
+   * @return {Promise<Array<Array<string>>>}
+   */
+  function ler(buf, andamento) {
+    return Promise.resolve().then(function () {
+      var zip = acharConteudo(buf);
+      var fluxo = new Blob([zip.dados]).stream();
+      if (zip.metodo !== 0) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('Este navegador não consegue abrir o arquivo. Use o Chrome ou o Edge atualizado.');
+        fluxo = fluxo.pipeThrough(new DecompressionStream('deflate-raw'));
+      }
+      var leitor = fluxo.getReader(), texto = new TextDecoder('utf-8'), resto = '', bytes = 0, terminou = false, sel = seletor();
+      function consumir() {
+        var partes = resto.split('</table:table-row>');
+        resto = partes.pop();
+        partes.forEach(function (x) {
+          var i = x.lastIndexOf('<table:table-row');
+          if (i >= 0) sel.receber(celulasDaLinha(x.slice(i)));
+        });
+      }
+      function passo() {
+        return leitor.read().then(function (r) {
+          if (r.done) {
+            if (!terminou && resto.indexOf('</table:table>') < 0) throw new Error('O arquivo está incompleto. Espere o Santri terminar de salvar e escolha o arquivo de novo.');
+            return sel.linhas;
+          }
+          bytes += r.value.length;
+          resto += texto.decode(r.value, { stream: true });
+          consumir();
+          if (resto.indexOf('</table:table>') >= 0) { terminou = true; resto = ''; }
+          if (andamento) andamento(Math.round(bytes / 1048576));
+          return passo();
+        });
+      }
+      return passo();
+    });
+  }
+
+  window.SRCoberturaLeitor = { ler: ler };
+})();
+</script>

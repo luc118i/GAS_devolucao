@@ -83,6 +83,7 @@
         </div>
         <div class="pagina-acoes">
           <button type="button" class="btn leve" id="btnFrete">Auditoria de frete</button>
+          <button type="button" class="btn leve" id="btnCobertura">Cobertura de frete</button>
           <button type="button" class="btn leve" id="btnMotoboy">Análise de motoboy</button>
           <button type="button" class="btn leve" id="btnNotas">Notas fiscais</button>
           <button type="button" class="btn leve" id="btnHistorico">Importações</button>
@@ -250,7 +251,7 @@
         <span>Arraste o arquivo para cá ou <span class="link">clique para escolher</span> (.ods ou .xlsx)</span>
         <ol class="mb-passos">
           <li>No Santri, abra a <b>Relação manifestos</b> e exporte <b>incluindo as entregas</b> (traz pedido, cliente, bairro e cidade). Pode ser o arquivo com todos os motoristas: o app guarda só os motoboys.</li>
-          <li>Opcional: importe também a <b>Relação de fretes sobre vendas</b> (analítico, com "Omitir pedidos sem frete") para comparar com o frete cobrado do cliente.</li>
+          <li>Opcional, para comparar com o frete cobrado do cliente: importe também a <b>Relação de vendas e devoluções</b>, com todas as lojas. A <b>Relação de fretes sobre vendas</b> também serve, mas, se não trouxer todas as lojas, o pedido ausente fica como "fora do relatório".</li>
           <li>O que for importado fica guardado: da próxima vez, a tela já abre com a análise pronta.</li>
         </ol>
       </section>
@@ -290,6 +291,64 @@
             <div id="mbTabela" aria-live="polite"></div>
           </section>
         </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════ COBERTURA DE FRETE ═══════════════ -->
+    <div class="pagina oculto" id="viewCobertura">
+      <button type="button" class="voltar" id="btnVoltarCobertura">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Manifestos por semana
+      </button>
+      <header class="mb-cab">
+        <div>
+          <h1>Cobertura de frete</h1>
+          <p>Em todos os manifestos: o frete cobrado paga a entrega? Se não, o lucro dos pedidos cobre?</p>
+        </div>
+        <div class="mb-acoes">
+          <button type="button" class="btn primario pequeno" id="cbEscolher" title="Escolha um ou mais relatórios do Santri, ou arraste para a tela">Importar relatórios</button>
+        </div>
+      </header>
+      <input type="file" id="cbArquivo" accept=".ods,application/vnd.oasis.opendocument.spreadsheet" multiple hidden>
+      <div class="mb-envio" id="cbEnvio" aria-live="polite"></div>
+
+      <section id="cbZona" class="mb-vazio oculto" tabindex="0" role="button" aria-label="Importar relatórios: arraste os arquivos ou clique para escolher">
+        <strong>Importe os dois relatórios do Santri para começar</strong>
+        <span>Arraste os arquivos para cá ou <span class="link">clique para escolher</span> (.ods)</span>
+        <ol class="mb-passos">
+          <li><b>Relação manifestos</b> exportada <b>com entregas</b>, com todos os motoristas.</li>
+          <li><b>Relação de vendas e devoluções</b> com <b>Trazer itens desmarcado</b>, Tipo de custo <b>Custo comercial</b>, Status <b>Pedido recebido</b> e Tipo de movimento <b>Não filtrar</b>. Comece algumas semanas antes dos manifestos.</li>
+          <li>O que for importado fica guardado: pode enviar um período de cada vez.</li>
+        </ol>
+        <span id="cbZonaVendas"></span>
+      </section>
+
+      <div id="cbConteudo" class="oculto">
+        <div class="mb-contexto" id="cbContexto"></div>
+        <div id="cbAviso"></div>
+        <section class="mb-hero" id="cbHero" aria-label="Resumo do período"></section>
+        <section class="mb-secao" aria-labelledby="tCbAt">
+          <div class="mb-secao-cab"><h2 id="tCbAt">Pontos de atenção</h2></div>
+          <div class="mb-lista" id="cbAtencao"></div>
+        </section>
+        <section class="mb-secao" aria-labelledby="tCbGr">
+          <div class="mb-secao-cab"><h2 id="tCbGr">Motoboy, terceiros e outros</h2><span class="meta">Terceiro = placa ou código do cadastro</span></div>
+          <div id="cbGrupos"></div>
+        </section>
+        <section class="mb-secao" id="cbDetalhe" aria-labelledby="tCbDet">
+          <div class="mb-secao-cab"><h2 id="tCbDet">Detalhamento</h2></div>
+          <nav class="mb-abas" id="cbVisoes" role="tablist" aria-label="Visões do detalhamento"></nav>
+          <p class="mb-explica" id="cbExplica"></p>
+          <div class="mb-barra-tab">
+            <label class="mb-busca">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <input type="search" id="cbBusca" placeholder="Buscar manifesto, pedido, motorista, bairro…" aria-label="Buscar na tabela">
+            </label>
+            <span id="cbSituacao"></span>
+            <span class="mb-direita"><span id="cbContagem"></span><button type="button" class="btn leve pequeno" id="cbBaixar">Baixar CSV</button></span>
+          </div>
+          <div id="cbTabela" aria-live="polite"></div>
+        </section>
       </div>
     </div>
 
@@ -410,6 +469,8 @@
   <?!= incluir_('FretePlanilha'); ?>
   <?!= incluir_('MotoboyExcel'); ?>
   <?!= incluir_('MotoboyTela'); ?>
+  <?!= incluir_('CoberturaLeitor'); ?>
+  <?!= incluir_('CoberturaTela'); ?>
   <?!= incluir_('TerceiroTela'); ?>
   <?!= incluir_('Relatorio'); ?>
 </body>

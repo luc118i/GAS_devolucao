@@ -686,7 +686,16 @@ function importarMotoboy(arquivo) {
   return api_('importarMotoboy', function () {
     exigirMotoboy_();
     var lido = linhasDoArquivo_(arquivo);
-    if (ehRelatorioFreteVendas(lido.linhas)) return importarFreteVendas_(lido, arquivo);
+    if (ehRelatorioVendasLucro(lido.linhas)) {
+      var guardados = {};
+      repoLerMotoboy_().forEach(function (l) { if (l.pedido) guardados[l.pedido] = true; });
+      var semEntregas = !Object.keys(guardados).length;
+      if (repoFreteVendasPronto_()) repoLerFreteVendas_().forEach(function (l) { guardados[l.chave] = true; });
+      var vendas = freteCobradoDasVendas(interpretarVendasLucro(lido.linhas), guardados);
+      if (semEntregas) vendas.avisos.push('Ainda não há entregas guardadas: importe a "Relação manifestos" e depois este relatório de novo, para os pedidos sem frete serem reconhecidos.');
+      return importarFreteVendas_(vendas, arquivo);
+    }
+    if (ehRelatorioFreteVendas(lido.linhas)) return importarFreteVendas_(interpretarFretesSobreVendas(lido.linhas), arquivo);
     var rel = interpretarEntregasMotoboy(lido.linhas);
     var nome = String(arquivo.nome || '').slice(0, 150);
     if (!rel.manifestos.length || !rel.entregas.length) return { tipo: 'entregas', gravou: false, avisos: rel.avisos, emitido: rel.emitido, outrosManifestos: rel.outrosManifestos, arquivo: nome };
@@ -713,10 +722,13 @@ function importarMotoboy(arquivo) {
   });
 }
 
-/** Guarda na APP_FRETE_VENDAS o frete cobrado do cliente por pedido (relatório "Relação de fretes sobre vendas") e o período que o arquivo cobre. */
-function importarFreteVendas_(lido, arquivo) {
+/**
+ * Guarda na APP_FRETE_VENDAS o frete cobrado do cliente por pedido e o período que o arquivo cobre.
+ * `rel` vem da "Relação de fretes sobre vendas" ou do "Relação de vendas e devoluções".
+ */
+function importarFreteVendas_(rel, arquivo) {
   if (!repoFreteVendasPronto_()) throw new Error('A aba ' + CONFIG.ABA_FRETE_VENDAS + ' ainda não existe. Rode a função "setup" no editor do Apps Script.');
-  var rel = interpretarFretesSobreVendas(lido.linhas), nome = String(arquivo.nome || '').slice(0, 150);
+  var nome = String(arquivo.nome || '').slice(0, 150);
   if (!rel.pedidos.length) return { tipo: 'vendas', gravou: false, avisos: rel.avisos, arquivo: nome };
   var trava = LockService.getScriptLock();
   if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
@@ -726,7 +738,7 @@ function importarFreteVendas_(lido, arquivo) {
     if (r.mudou) repoGravarFreteVendas_(r.finais);
     var cob = [];
     try { cob = JSON.parse(propriedadeScript_('FRETE_VENDAS_COBERTURA') || '[]'); } catch (e) { cob = []; }
-    propriedadeScript_('FRETE_VENDAS_COBERTURA', JSON.stringify(somarCoberturaFreteVendas(cob, { de: rel.periodo.de, ate: rel.periodo.ate, omitiu: rel.omitiuSemFrete, arquivo: nome, quando: quando })));
+    propriedadeScript_('FRETE_VENDAS_COBERTURA', JSON.stringify(somarCoberturaFreteVendas(cob, { de: rel.periodo.de, ate: rel.periodo.ate, omitiu: rel.omitiuSemFrete, todasLojas: rel.todasLojas, arquivo: nome, quando: quando })));
     novaVersaoDados_();
     registrarLog_('FRETE SOBRE VENDAS IMPORTADO', usuario, JSON.stringify({ arquivo: nome, pedidos: rel.pedidos.length, novos: r.resumo.novos, atualizados: r.resumo.atualizados, periodo: rel.periodo }));
     return {
@@ -790,6 +802,81 @@ function consultarMotoboy(de, ate) {
     r.ultimaLeitura = propriedadeScript_('FRETE_ULTIMA_LEITURA'); r.baseFrete = leves.filter(function (f) { return f.situacao !== 'Removido'; }).length;
     r.origem = origemFrete_(sincs); r.ultimaMudanca = ult ? ult.quando : '';
     r.tarifa = tarifaVigente(datasM[datasM.length - 1]);
+    return r;
+  });
+}
+
+// ── cobertura de frete ──────────────────────────────────────────────────────
+
+function exigirCobertura_() {
+  if (!repoPronto_() || !repoCoberturaPronto_()) throw new Error('As abas ' + CONFIG.ABA_COB_ENTREGAS + ' e ' + CONFIG.ABA_COB_VENDAS + ' ainda não existem. Rode a função "setup" no editor do Apps Script.');
+}
+
+/**
+ * Guarda um relatório do Santri já lido no navegador (os arquivos são grandes demais para abrir aqui): a "Relação manifestos"
+ * com entregas ou o "Relação de vendas e devoluções" exportado com Custo comercial.
+ * @param {{nome: string, linhas: Array<Array<string>>}} pacote  só as linhas que o leitor do app usa
+ */
+function importarCobertura(pacote) {
+  return api_('importarCobertura', function () {
+    exigirCobertura_();
+    var linhas = pacote && pacote.linhas;
+    if (!Array.isArray(linhas) || !linhas.length || !linhas.every(Array.isArray)) throw new Error('Escolha o arquivo do relatório.');
+    if (linhas.length > CONFIG.LIMITES.linhasCobertura) throw new Error('Arquivo grande demais para um envio. Exporte um período menor.');
+    var nome = String(pacote.nome || '').slice(0, 150), usuario = usuario_() || 'tela', meta = { quando: agoraTexto_(), arquivo: nome };
+    var vendas = ehRelatorioVendasLucro(linhas), rel, novas, avisos = [], datas;
+    if (vendas) {
+      var custo = tipoCustoDoRelatorio(linhas);
+      if (normalizar(custo) !== 'CUSTO COMERCIAL') throw new Error('Exporte o relatório de vendas com o Tipo de custo "Custo comercial" (' + (custo ? 'este está com "' + custo + '"' : 'não achei o tipo de custo no rodapé: o arquivo pode estar incompleto') + '). Misturar bases de custo mudaria o lucro. Nada foi gravado.');
+      rel = interpretarVendasLucro(linhas);
+      if (rel.invalidos) avisos.push(rel.invalidos + ' linha(s) sem número, data, valor líquido ou custo válidos ficaram de fora.');
+      novas = linhasCoberturaVendas(rel, meta);
+      datas = rel.pedidos.map(function (p) { return p.data; });
+    } else {
+      rel = interpretarEntregasMotoboy(linhas, true);
+      avisos = rel.avisos;
+      novas = rel.entregas.length ? linhasCoberturaEntregas(rel, meta) : [];
+      datas = rel.manifestos.map(function (m) { return m.data; });
+    }
+    if (!novas.length) return { tipo: vendas ? 'vendas' : 'entregas', gravou: false, avisos: avisos.length ? avisos : ['Não achei nada para guardar neste arquivo.'], arquivo: nome };
+    var trava = LockService.getScriptLock();
+    if (!trava.tryLock(25000)) throw new Error('Outra gravação está em andamento. Aguarde alguns segundos e tente de novo.');
+    try {
+      var r = vendas
+        ? mesclarCobertura(repoLerCobVendas_(), novas, CAMPOS_COB_VENDA, 'chave')
+        : mesclarCobertura(repoLerCobEntregas_(), novas, CAMPOS_COB_ENTREGA, 'manifesto');
+      if (r.mudou) {
+        if (vendas) repoGravarCobVendas_(r.finais); else repoGravarCobEntregas_(r.finais);
+        registrarLog_('COBERTURA IMPORTADA', usuario, JSON.stringify({ arquivo: nome, tipo: vendas ? 'vendas' : 'entregas', resumo: r.resumo }));
+      }
+      datas.sort();
+      return {
+        tipo: vendas ? 'vendas' : 'entregas', gravou: r.mudou, arquivo: nome, avisos: avisos, periodo: { de: datas[0], ate: datas[datas.length - 1] },
+        quantidade: vendas ? rel.pedidos.length : rel.manifestos.length, devolucoes: vendas ? rel.devolucoes.length : 0,
+        novos: r.resumo.novos, atualizados: r.resumo.atualizados, iguais: r.resumo.iguais
+      };
+    } finally {
+      trava.releaseLock();
+    }
+  });
+}
+
+/** Cobertura de frete do período. Sem datas, vale o fim da base (até CONFIG.LIMITES.diasCobertura dias). */
+function consultarCobertura(de, ate) {
+  return api_('consultarCobertura', function () {
+    exigirCobertura_();
+    var entregas = repoLerCobEntregas_(), vendas = repoLerCobVendas_();
+    var dv = vendas.filter(function (v) { return v.tipo === 'PED'; }).map(function (v) { return v.data; }).sort();
+    var infoVendas = dv.length ? { de: dv[0], ate: dv[dv.length - 1], pedidos: dv.length } : null;
+    if (!entregas.length) return { base: null, vendas: infoVendas };
+    var datas = entregas.map(function (l) { return l.data; }).filter(String).sort(), min = datas[0], max = datas[datas.length - 1];
+    var base = { de: min, ate: max };
+    if (!isoValida(ate)) ate = max;
+    if (!isoValida(de)) de = somarDias(ate, -CONFIG.LIMITES.diasCobertura) > min ? somarDias(ate, -CONFIG.LIMITES.diasCobertura) : min;
+    if (ate < de) throw new Error('Período inválido: a data final é anterior à inicial.');
+    if (diasEntre(de, ate) > CONFIG.LIMITES.diasCobertura) throw new Error('Período grande demais: escolha até ' + CONFIG.LIMITES.diasCobertura + ' dias por vez.');
+    var r = montarCobertura(entregas, vendas, repoLerTerceiros_(), de, ate);
+    r.base = base; r.periodo = { de: de, ate: ate }; r.rotulos = ROTULO_COBERTURA;
     return r;
   });
 }

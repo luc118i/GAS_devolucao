@@ -4,7 +4,7 @@
  */
 var CONFIG = {
   /** Aparece no rodapé da tela: confirma qual código a implantação está rodando. Mude a cada push. */
-  VERSAO: '2026-11-26 r25 (motoboy: frete mediano e Excel)',
+  VERSAO: '2026-11-27 r27 (cobertura de frete)',
   ROTULO_VALOR: 'Valor a pagar',   // como a tela chama o Adicional manual do Santri (o nome técnico fica só na explicação)
   VERSAO_CACHE: 'c8',   // sobe quando muda o formato de uma resposta em cache (evita servir a resposta antiga após o deploy)
 
@@ -35,6 +35,9 @@ var CONFIG = {
   ABA_MOTOBOY: 'APP_MOTOBOY',
   /** Frete cobrado do cliente por pedido (relatório "Relação de fretes sobre vendas" do Santri), para comparar com o frete pago ao motoboy. */
   ABA_FRETE_VENDAS: 'APP_FRETE_VENDAS',
+  /** Tela "Cobertura de frete": pedidos de cada manifesto (todos os motoristas) e vendas com frete e custo. */
+  ABA_COB_ENTREGAS: 'APP_COB_ENTREGAS',
+  ABA_COB_VENDAS: 'APP_COB_VENDAS',
 
   FRETE: {
     /** ID da planilha de frete (a "[SR] Produção P.C.P."). Vem da propriedade de script FRETE_PLANILHA_ID. */
@@ -78,6 +81,13 @@ var CONFIG = {
   /** Coluna do relatório que vale como valor a pagar do manifesto (id em CAMPOS). */
   CAMPO_VALOR: 'adicionalManual',
 
+  /**
+   * Lojas que vendem com frete. Um relatório de fretes que não traga todas elas não permite dizer que um pedido ausente ficou sem
+   * frete cobrado: o pedido pode ser de uma loja que ficou de fora.
+   * A Liven não entra: as vendas dela não fazem parte desta análise.
+   */
+  LOJAS: ['SIA', 'ASA NORTE', 'ASA SUL'],
+
   /** Status do Santri que encerram o manifesto. Os demais contam como "em aberto". */
   STATUS_BAIXADO: 'Baixado',
   STATUS_CANCELADO: 'Cancelado',
@@ -87,6 +97,8 @@ var CONFIG = {
     linhasPorArquivo: 5000,
     diasPorConsulta: 70,
     diasMotoboy: 120,   // a análise de motoboy aceita arquivos de até este período (contados entre o primeiro e o último manifesto)
+    diasCobertura: 120,
+    linhasCobertura: 80000,   // linhas já filtradas pelo navegador que um envio da cobertura aceita
     tamanhoTexto: 300
   }
 };
@@ -274,6 +286,40 @@ var CAMPOS_MOTOBOY = [
   { id: 'cep', titulo: 'CEP', tipo: 'texto' },
   { id: 'importadoEm', titulo: 'Importado em', tipo: 'datahora' },
   { id: 'usuario', titulo: 'Importado por', tipo: 'texto' },
+  { id: 'arquivo', titulo: 'Arquivo', tipo: 'texto' }
+];
+
+var CAMPOS_COB_ENTREGA = [
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'manifesto', titulo: 'Manifesto', tipo: 'inteiro' },
+  { id: 'data', titulo: 'Data de cadastro', tipo: 'data' },
+  { id: 'status', titulo: 'Status', tipo: 'texto' },
+  { id: 'codMotorista', titulo: 'Código do motorista', tipo: 'texto' },
+  { id: 'motorista', titulo: 'Motorista', tipo: 'texto' },
+  { id: 'veiculo', titulo: 'Veículo', tipo: 'texto' },
+  { id: 'adicionalManual', titulo: 'Adicional manual', tipo: 'numero' },
+  { id: 'pedido', titulo: 'Pedido', tipo: 'texto' },
+  { id: 'cliente', titulo: 'Cliente', tipo: 'texto' },
+  { id: 'bairro', titulo: 'Bairro', tipo: 'texto' },
+  { id: 'cidade', titulo: 'Cidade', tipo: 'texto' },
+  { id: 'peso', titulo: 'Peso', tipo: 'numero' },
+  { id: 'importadoEm', titulo: 'Importado em', tipo: 'datahora' },
+  { id: 'arquivo', titulo: 'Arquivo', tipo: 'texto' }
+];
+
+/** Vendas e devoluções (APP_COB_VENDAS), uma linha por pedido ou devolução. */
+var CAMPOS_COB_VENDA = [
+  { id: 'chave', titulo: 'Chave', tipo: 'texto' },
+  { id: 'tipo', titulo: 'Tipo', tipo: 'texto' },
+  { id: 'pedido', titulo: 'Pedido ou devolução', tipo: 'texto' },
+  { id: 'data', titulo: 'Data de recebimento', tipo: 'data' },
+  { id: 'empresa', titulo: 'Empresa', tipo: 'texto' },
+  { id: 'cliente', titulo: 'Cliente', tipo: 'texto' },
+  { id: 'frete', titulo: 'Frete', tipo: 'numero' },
+  { id: 'liquido', titulo: 'Valor líquido', tipo: 'numero' },
+  { id: 'custo', titulo: 'Custo', tipo: 'numero' },
+  { id: 'pedidoOrigem', titulo: 'Pedido de origem', tipo: 'texto' },
+  { id: 'importadoEm', titulo: 'Importado em', tipo: 'datahora' },
   { id: 'arquivo', titulo: 'Arquivo', tipo: 'texto' }
 ];
 

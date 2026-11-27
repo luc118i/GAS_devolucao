@@ -266,8 +266,8 @@
     SEM_DADOS: 'Sem Adicional manual no Santri e sem frete na planilha.'
   };
   var DICA_COBRANCA = {
-    COBRADO: 'Frete cobrado do cliente na venda (Relação de fretes sobre vendas).',
-    NAO_COBRADO: 'O pedido não teve frete cobrado do cliente: está com frete zero ou fora do relatório exportado com "Omitir pedidos sem frete".',
+    COBRADO: 'Frete cobrado do cliente na venda.',
+    NAO_COBRADO: 'O pedido não teve frete cobrado do cliente: está com frete zero nas vendas, ou fora de um relatório de fretes de todas as lojas exportado com "Omitir pedidos sem frete".',
     SEM_DADO: 'O pedido não está no relatório de fretes e o período dele não garante que não houve frete cobrado.',
     SEM_BASE: ''
   };
@@ -577,7 +577,7 @@
         return l;
       }
     });
-    $('mbGrafNota').textContent = 'O primeiro e o último mês podem estar incompletos, conforme o período escolhido. Passe o mouse (ou use Tab) sobre um mês para ver os valores.' + (V ? '' : ' Importe a "Relação de fretes sobre vendas" para comparar também com o frete cobrado do cliente.');
+    $('mbGrafNota').textContent = 'O primeiro e o último mês podem estar incompletos, conforme o período escolhido. Passe o mouse (ou use Tab) sobre um mês para ver os valores.' + (V ? '' : ' Importe a "Relação de vendas e devoluções" para comparar também com o frete cobrado do cliente.');
   }
 
   function desenharMensal() {
@@ -739,7 +739,7 @@
     var fs = [fonte('ok', 'Santri', SR.plural(b.manifestos, 'manifesto', 'manifestos') + ' · ' + dataTxt(b.de) + ' a ' + SR.dataBr(b.ate), u ? 'Última importação em ' + u.quando.slice(0, 16) + (u.usuario ? ' por ' + u.usuario : '') + (u.arquivo ? ' · ' + u.arquivo : '') : null)];
     if (v && v.pronta === false) fs.push(fonte('aviso', 'Frete cobrado', 'aba APP_FRETE_VENDAS não existe (rode "setup")'));
     else if (v && v.pedidos) fs.push(fonte('ok', 'Frete cobrado', SR.inteiro(v.pedidos) + ' pedidos · ' + dataTxt(v.de) + ' a ' + SR.dataBr(v.ate), v.ultimaImportacao ? 'Importado em ' + v.ultimaImportacao.quando.slice(0, 16) : null));
-    else fs.push(fonte('aviso', 'Frete cobrado', 'não importado', 'Importe a "Relação de fretes sobre vendas" para ver a margem do frete.'));
+    else fs.push(fonte('aviso', 'Frete cobrado', 'não importado', 'Importe a "Relação de vendas e devoluções" para ver a margem do frete.'));
     if (d && !d.vazio) fs.push(fonte(d.ultimaLeitura ? 'ok' : 'aviso', 'Planilha de frete', d.ultimaLeitura ? 'lida em ' + d.ultimaLeitura.slice(0, 16) : 'sem leitura', 'Pedido lançado depois da leitura só aparece após "Sincronizar frete" (' + SR.inteiro(d.baseFrete) + ' pedidos na base).'));
     alvo.appendChild(h('div', { class: 'mb-seg', role: 'group', 'aria-label': 'Período da análise' }, botoes.concat([det])));
     alvo.appendChild(h('div', { class: 'mb-fontes' }, fs));
@@ -758,8 +758,8 @@
     if (!d.resumo.vendasBase) st.grafico = 'adicionalfrete'; else if (!st.graficoManual) st.grafico = 'pagocobrado';
     st.pontos = pontosDeAtencao();
     var avisos = [];
-    if (d.resumo.vendasBase && d.resumo.semDadoCobranca) avisos.push(SR.plural(d.resumo.semDadoCobranca, 'pedido está', 'pedidos estão') + ' fora do período do relatório de fretes (ou nos primeiros dias dele): não dá para afirmar se houve frete cobrado e eles ficam fora da margem.');
-    if (!d.resumo.vendasBase) avisos.push('Frete cobrado do cliente: importe a "Relação de fretes sobre vendas" para comparar com o que foi pago ao motoboy.');
+    if (d.resumo.vendasBase && d.resumo.semDadoCobranca) avisos.push(SR.plural(d.resumo.semDadoCobranca, 'pedido está', 'pedidos estão') + ' sem informação de frete cobrado (fora dos relatórios importados, que podem não cobrir a data ou a loja): não dá para afirmar se houve frete, e o que está assim fica fora da margem.');
+    if (!d.resumo.vendasBase) avisos.push('Frete cobrado do cliente: importe a "Relação de vendas e devoluções" para comparar com o que foi pago ao motoboy.');
     avisos.forEach(function (a) { topo.appendChild(h('div', { class: 'mb-faixa', style: 'margin-bottom: var(--e-3)' }, a)); });
     desenharHero(); desenharAtencao(); desenharGraficos(); desenharMensal(); desenharDetalhamento();
   }

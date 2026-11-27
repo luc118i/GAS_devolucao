@@ -1,0 +1,333 @@
+<script>
+/** Tela "Cobertura de frete": o frete cobrado e o lucro dos pedidos contra o que foi pago pela entrega, em todos os manifestos. */
+(function () {
+  'use strict';
+  var $ = SR.$, h = SR.h, limpar = SR.limpar;
+  var st = { dados: null, preset: 'tudo', visao: 'manifestos', grupo: '', situacao: '', busca: '', ordem: null, limite: 300, fila: [] };
+  var NIVEL = { SE_PAGA: 'ok', COBERTO_LUCRO: 'aviso', PREJUIZO: 'erro', FALTA_FRETE: 'aviso', SEM_CUSTO: 'neutro', SEM_VENDA: 'aviso', INCOMPLETO: 'info' };
+  var AVISO_CUSTO = 'Lucro pela coluna Custo do Santri (Custo comercial). A composição desse custo, e se a entrega já está nele, ainda precisa ser confirmada com o financeiro.';
+
+  function dinheiro(v) { return v === null || v === undefined ? '—' : SR.moeda(v); }
+  function sinal(v) { return v === null || v === undefined ? '—' : (v > 0.005 ? '+' : '') + SR.moeda(v); }
+  function pct(a, b) { return b ? Math.round(a / b * 100) + '%' : '—'; }
+  function soma(lista, f) { return Math.round(lista.reduce(function (t, x) { return t + (f(x) || 0); }, 0) * 100) / 100; }
+  function dia(iso) { return SR.dataBr(iso).slice(0, 5); }
+  function comparavel(m) { return m.pago > 0 && m.pedidos > 0 && m.saldoFrete !== null; }
+
+  // ── colunas de cada lista ───────────────────────────────────────────────
+  function col(id, nome, valor, opcoes) { return Object.assign({ id: id, nome: nome, v: valor }, opcoes || {}); }
+  var din = { num: true, txt: dinheiro }, dif = { num: true, txt: sinal, saldo: true };
+  var colunasAgrupadas = [
+    col('manifestos', 'Manifestos', function (r) { return r.manifestos; }, { num: true }),
+    col('comparaveis', 'Comparáveis', function (r) { return r.comparaveis; }, { num: true }),
+    col('sepagam', 'Frete se paga', function (r) { return r.sePagam; }, { num: true }),
+    col('cobrado', 'Cobrado', function (r) { return r.cobrado; }, din),
+    col('pago', 'Pago', function (r) { return r.pago; }, din),
+    col('saldo', 'Saldo do frete', function (r) { return r.saldo; }, dif),
+    col('lucro', 'Lucro − pago', function (r) { return r.resultado; }, dif),
+    col('fora', 'Pago fora da comparação', function (r) { return r.pagoFora; }, din)
+  ];
+  var VISOES = {
+    manifestos: {
+      nome: 'Por manifesto', explica: 'Cada linha é uma viagem. Saldo do frete = frete cobrado dos pedidos − Adicional manual. Clique para ver os pedidos.', ordem: { id: 'saldo', dir: 1 },
+      colunas: [
+        col('data', 'Data', function (r) { return r.data; }, { txt: dia }), col('manifesto', 'Manifesto', function (r) { return r.manifesto; }),
+        col('quem', 'Motorista / terceiro', function (r) { return r.quem; }), col('veiculo', 'Placa', function (r) { return r.veiculo; }),
+        col('pedidos', 'Pedidos', function (r) { return r.pedidos; }, { num: true }), col('cobrado', 'Cobrado', function (r) { return r.cobrado; }, din),
+        col('pago', 'Pago', function (r) { return r.pago; }, din), col('saldo', 'Saldo do frete', function (r) { return r.saldoFrete; }, dif),
+        col('lucro', 'Lucro dos pedidos', function (r) { return r.lucro; }, din), col('resultado', 'Lucro − pago', function (r) { return r.resultado; }, dif),
+        col('situacao', 'Situação', function (r) { return r.rotulo; }, { selo: function (r) { return NIVEL[r.situacao]; } })
+      ]
+    },
+    pedidos: {
+      nome: 'Por pedido', explica: 'Uma linha por pedido em cada viagem. Quando o pedido vai em mais de uma, frete e lucro são a parte dessa viagem, dividida pelo peso.', ordem: { id: 'data', dir: 1 },
+      colunas: [
+        col('data', 'Data', function (r) { return r.data; }, { txt: dia }), col('pedido', 'Pedido', function (r) { return r.pedido; }),
+        col('manifesto', 'Manifesto', function (r) { return r.manifesto; }), col('cliente', 'Cliente', function (r) { return r.cliente; }),
+        col('empresa', 'Loja', function (r) { return r.empresa || '—'; }), col('bairro', 'Bairro', function (r) { return r.bairro; }),
+        col('parte', 'Parte nesta viagem', function (r) { return r.parte; }, { num: true, txt: function (v, r) { return r.viagens > 1 ? Math.round(v * 100) + '% de ' + r.viagens + ' viagens' + (r.rateioPorIgual ? ' (por igual)' : '') : 'inteiro'; } }),
+        col('cobrado', 'Frete cobrado', function (r) { return r.freteCobrado; }, din), col('lucro', 'Lucro', function (r) { return r.lucro; }, dif),
+        col('obs', 'Observação', function (r) { return [r.freteCobrado === null ? 'sem venda importada' : r.freteCobrado === 0 ? 'sem frete cobrado' : '', r.devolucao ? 'tem devolução (não abatida)' : ''].filter(String).join(' · '); })
+      ]
+    },
+    quem: { nome: 'Por terceiro e motorista', explica: 'Somas só dos manifestos comparáveis (com valor pago e todos os pedidos achados nas vendas).', ordem: { id: 'saldo', dir: 1 }, colunas: [col('nome', 'Motorista / terceiro', function (r) { return r.nome; }), col('grupo', 'Grupo', function (r) { return r.grupo; })].concat(colunasAgrupadas) },
+    mes: { nome: 'Por mês', explica: 'O primeiro e o último mês podem estar incompletos, conforme o que foi importado.', ordem: { id: 'nome', dir: 1 }, colunas: [col('nome', 'Mês', function (r) { return r.chave; }, { txt: function (v) { return v.slice(5) + '/' + v.slice(0, 4); } })].concat(colunasAgrupadas) },
+    local: {
+      nome: 'Por local', explica: 'Frete cobrado por bairro. O valor pago é por viagem, não por endereço, por isso não há saldo por local.', ordem: { id: 'pedidos', dir: -1 },
+      colunas: [
+        col('nome', 'Bairro · cidade', function (r) { return r.nome; }), col('pedidos', 'Pedidos × viagens', function (r) { return r.pedidos; }, { num: true }),
+        col('semfrete', 'Sem frete cobrado', function (r) { return r.semFrete; }, { num: true }), col('semvenda', 'Sem venda importada', function (r) { return r.semVenda; }, { num: true }),
+        col('cobrado', 'Frete cobrado', function (r) { return r.cobrado; }, din), col('medio', 'Médio por pedido cobrado', function (r) { return r.cobrados ? r.cobrado / r.cobrados : null; }, din)
+      ]
+    }
+  };
+
+  function manifestosDoGrupo() { return st.dados.manifestos.filter(function (m) { return !st.grupo || m.grupo === st.grupo; }); }
+  function pedidosDoGrupo() {
+    var n = {}; manifestosDoGrupo().forEach(function (m) { n[m.manifesto] = true; });
+    return st.dados.pedidos.filter(function (p) { return n[p.manifesto]; });
+  }
+  function agrupar(chaveDe, extra) {
+    var g = {}, ordem = [];
+    manifestosDoGrupo().forEach(function (m) {
+      var k = chaveDe(m);
+      if (!g[k]) { g[k] = []; ordem.push(k); }
+      g[k].push(m);
+    });
+    return ordem.map(function (k) {
+      var todos = g[k], c = todos.filter(comparavel), r = c.filter(function (m) { return m.resultado !== null; });
+      return Object.assign({
+        chave: k, manifestos: todos.length, comparaveis: c.length, sePagam: c.filter(function (m) { return m.situacao === 'SE_PAGA'; }).length,
+        cobrado: soma(c, function (m) { return m.cobrado; }), pago: soma(c, function (m) { return m.pago; }), saldo: c.length ? soma(c, function (m) { return m.saldoFrete; }) : null,
+        resultado: r.length ? soma(r, function (m) { return m.resultado; }) : null, pagoFora: soma(todos.filter(function (m) { return m.pago > 0 && !comparavel(m); }), function (m) { return m.pago; })
+      }, extra ? extra(todos[0]) : {});
+    });
+  }
+  function linhasDaVisao() {
+    if (st.visao === 'manifestos') return manifestosDoGrupo().filter(function (m) { return !st.situacao || m.situacao === st.situacao; });
+    if (st.visao === 'pedidos') return pedidosDoGrupo();
+    if (st.visao === 'quem') return agrupar(function (m) { return m.grupo + '|' + m.quem; }, function (m) { return { nome: m.quem, grupo: nomeGrupo(m.grupo) }; });
+    if (st.visao === 'mes') return agrupar(function (m) { return m.data.slice(0, 7); });
+    var mapa = {};
+    pedidosDoGrupo().forEach(function (p) {
+      var nome = [p.bairro || '(sem bairro)', p.cidade].filter(String).join(' · '), g = mapa[SR.normalizar(nome)];
+      if (!g) g = mapa[SR.normalizar(nome)] = { nome: nome, pedidos: 0, semFrete: 0, semVenda: 0, cobrado: 0, cobrados: 0 };
+      g.pedidos++;
+      if (p.freteCobrado === null) g.semVenda++; else if (!p.freteCobrado) g.semFrete++; else { g.cobrados++; g.cobrado += p.freteCobrado; }
+    });
+    return Object.keys(mapa).map(function (k) { return mapa[k]; });
+  }
+  function nomeGrupo(g) { var x = st.dados.grupos.filter(function (y) { return y.grupo === g; })[0]; return x ? x.nome : g; }
+
+  function filtradas() {
+    var v = VISOES[st.visao], busca = SR.normalizar(st.busca), ordem = st.ordem || v.ordem;
+    var linhas = linhasDaVisao().filter(function (r) {
+      return !busca || SR.normalizar(v.colunas.map(function (c) { return c.v(r); }).join(' ')).indexOf(busca) >= 0;
+    });
+    var c = v.colunas.filter(function (x) { return x.id === ordem.id; })[0] || v.colunas[0];
+    return linhas.slice().sort(function (a, b) {
+      var x = c.v(a), y = c.v(b), xv = x === null || x === undefined || x === '', yv = y === null || y === undefined || y === '';
+      if (xv || yv) return xv && yv ? 0 : xv ? 1 : -1;   // vazio sempre no fim
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR')) * ordem.dir;
+    });
+  }
+  function texto(c, r) { var v = c.v(r); if (c.txt) return c.txt(v, r); return v === null || v === undefined || v === '' ? '—' : String(v); }
+
+  function desenharTabela() {
+    var v = VISOES[st.visao], linhas = filtradas(), ordem = st.ordem || v.ordem;
+    $('cbExplica').textContent = v.explica;
+    $('cbContagem').textContent = SR.plural(linhas.length, 'linha', 'linhas');
+    var cab = h('tr', {}, v.colunas.map(function (c) {
+      return h('th', { class: c.num ? 'dir' : '' }, h('button', { type: 'button', onclick: function () { st.ordem = { id: c.id, dir: ordem.id === c.id ? -ordem.dir : c.num ? -1 : 1 }; desenharTabela(); } },
+        [c.nome, ordem.id === c.id ? h('span', { class: 'seta' }, ordem.dir > 0 ? ' ▲' : ' ▼') : null]));
+    }));
+    var corpo = linhas.slice(0, st.limite).map(function (r) {
+      var abre = st.visao === 'manifestos' ? function () { abrirManifesto(r); } : null;
+      var tr = h('tr', abre ? { class: 'cb-clica', tabindex: '0', onclick: abre, onkeydown: function (e) { if (e.key === 'Enter') abre(); } } : {}, v.colunas.map(function (c) {
+        var valor = c.v(r), cls = (c.num ? 'dir ' : '') + (c.saldo && valor !== null && valor < -0.005 ? 'cb-neg' : '');
+        return h('td', { class: cls }, c.selo ? SR.selo(c.selo(r), texto(c, r)) : texto(c, r));
+      }));
+      return tr;
+    });
+    var alvo = limpar($('cbTabela'));
+    if (!linhas.length) { alvo.appendChild(h('div', { class: 'mb-faixa' }, 'Nada para mostrar com este filtro.')); return; }
+    alvo.appendChild(h('div', { class: 'mb-caixa' }, h('table', { class: 'mb-tab' }, [h('thead', {}, cab), h('tbody', {}, corpo)])));
+    if (linhas.length > st.limite) alvo.appendChild(h('button', { type: 'button', class: 'mb-mais', onclick: function () { st.limite += 500; desenharTabela(); } }, 'Mostrar mais (' + SR.inteiro(linhas.length - st.limite) + ' restantes)'));
+  }
+
+  function abrirManifesto(m) {
+    var pedidos = st.dados.pedidos.filter(function (p) { return p.manifesto === m.manifesto; });
+    var linha = function (rot, val, forte) { return h('div', { class: 'cb-conta' + (forte ? ' forte' : '') }, [h('span', {}, rot), h('b', {}, val)]); };
+    SR.abrirPainel('Manifesto ' + m.manifesto, SR.dataBr(m.data) + ' · ' + m.quem + ' · ' + m.veiculo + ' · ' + m.status, [
+      h('p', {}, SR.selo(NIVEL[m.situacao], m.rotulo)),
+      linha('Frete cobrado dos pedidos' + (m.semDado ? ' (parcial)' : ''), dinheiro(m.cobrado)),
+      linha('Pago (Adicional manual)', dinheiro(m.pago)),
+      linha('Saldo do frete', sinal(m.saldoFrete), true),
+      linha('Lucro dos pedidos, já com o frete', dinheiro(m.lucro)),
+      linha('Lucro − pago', sinal(m.resultado), true),
+      h('p', { class: 'mb-nota' }, (m.lucroJaNegativo ? 'O lucro dos pedidos já é negativo antes de descontar a entrega. ' : '') + AVISO_CUSTO),
+      m.semDado ? h('p', { class: 'mb-nota' }, SR.plural(m.semDado, 'pedido está', 'pedidos estão') + ' sem venda importada: exporte as vendas do período em que foram recebidos.') : null,
+      h('h3', { class: 'cb-h3' }, SR.plural(pedidos.length, 'pedido', 'pedidos'))
+    ].concat(pedidos.map(function (p) {
+      return h('div', { class: 'cb-ped' }, [
+        h('div', {}, [h('b', {}, p.pedido), ' · ' + (p.cliente || '') + ' · ' + (p.bairro || '')]),
+        h('small', {}, 'Frete ' + (p.freteCobrado === null ? 'sem venda importada' : SR.moeda(p.freteCobrado)) + ' · lucro ' + dinheiro(p.lucro) +
+          (p.viagens > 1 ? ' · ' + Math.round(p.parte * 100) + '% do pedido (' + p.viagens + ' viagens' + (p.rateioPorIgual ? ', dividido por igual' : '') + ')' : '') + (p.devolucao ? ' · tem devolução (não abatida)' : ''))
+      ]);
+    })));
+  }
+
+  // ── resumo ──────────────────────────────────────────────────────────────
+  function kpi(rotulo, valor, sub, tom) { return h('div', { class: 'mb-kpi' }, [h('span', { class: 'rot' }, rotulo), h('span', { class: 'val ' + (tom || '') }, valor), h('span', { class: 'sub' }, sub)]); }
+  function resumoDoGrupo() {
+    if (!st.grupo) return st.dados.resumo;
+    return st.dados.grupos.filter(function (g) { return g.grupo === st.grupo; })[0];
+  }
+  function desenharHero() {
+    var r = resumoDoGrupo(), alvo = limpar($('cbHero')), q = r.qtdComSaldo;
+    var frase = !q ? 'Ainda não dá para comparar nenhum manifesto deste período.'
+      : r.saldoFrete < -0.005 ? 'O frete cobrado não cobre o que foi pago: faltam ' + SR.moeda(-r.saldoFrete) + '.'
+        : 'O frete cobrado cobre o que foi pago, com sobra de ' + SR.moeda(r.saldoFrete) + '.';
+    alvo.appendChild(h('div', { class: 'mb-veredito' }, [h('span', { class: 'pt ' + (!q ? 'info' : r.saldoFrete < -0.005 ? 'erro' : 'ok') }), h('div', {}, [
+      h('strong', {}, frase),
+      h('p', {}, q ? 'Vale para ' + SR.plural(q, 'manifesto comparável', 'manifestos comparáveis') + ' (com valor pago e todos os pedidos achados nas vendas), que somam ' + SR.moeda(r.pago) + ' dos ' + SR.moeda(r.pagoTotal) + ' pagos no período.' : 'Importe as vendas do período dos manifestos.')])]));
+    alvo.appendChild(h('div', { class: 'mb-kpis' }, [
+      kpi('Saldo do frete', q ? sinal(r.saldoFrete) : '—', 'cobrado ' + SR.moeda(r.cobrado) + ' − pago ' + SR.moeda(r.pago), r.saldoFrete < -0.005 ? 'erro' : ''),
+      kpi('Quanto o frete cobre do pago', pct(r.cobrado, r.pago), 'nos manifestos comparáveis'),
+      kpi('Manifestos em que o frete se paga', SR.inteiro(r.qtdSePagam), 'de ' + SR.inteiro(q) + ' comparáveis (' + pct(r.qtdSePagam, q) + ')'),
+      kpi('Lucro dos pedidos − pago', r.qtdComResultado ? sinal(r.resultado) : '—', 'apoio: composição do custo a confirmar')
+    ]));
+  }
+
+  function irParaLista(visao, situacao) {
+    st.visao = visao; st.situacao = situacao || ''; st.ordem = null; st.limite = 300; st.busca = ''; $('cbBusca').value = '';
+    desenharBarra(); desenharTabela();
+    $('cbDetalhe').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function desenharAtencao() {
+    var ms = manifestosDoGrupo(), ps = pedidosDoGrupo(), alvo = limpar($('cbAtencao'));
+    var de = function (s) { return ms.filter(function (m) { return m.situacao === s; }); };
+    var itens = [];
+    var add = function (nivel, n, titulo, sub, acao) { if (n) itens.push(h('button', { type: 'button', class: 'mb-item', onclick: acao }, [h('span', { class: 'pt ' + nivel }), h('span', { class: 'tx' }, [h('b', {}, titulo), h('small', {}, sub)]), h('span', { class: 'n' }, SR.inteiro(n)), h('span', {}, '›')])); };
+    var situacao = function (nivel, codigo, titulo, sub) { var l = de(codigo); add(nivel, l.length, titulo, sub(l), function () { irParaLista('manifestos', codigo); }); };
+    situacao('erro', 'PREJUIZO', 'Falta frete e o lucro dos pedidos não cobre', function (l) {
+      var neg = l.filter(function (m) { return m.lucroJaNegativo; }).length;
+      return 'Falta ' + SR.moeda(-soma(l, function (m) { return m.saldoFrete; })) + ' de frete; em ' + neg + ' deles o lucro já era negativo antes da entrega';
+    });
+    situacao('aviso', 'COBERTO_LUCRO', 'Falta frete, mas o lucro dos pedidos cobre', function (l) { return 'Falta ' + SR.moeda(-soma(l, function (m) { return m.saldoFrete; })) + ' de frete'; });
+    situacao('info', 'INCOMPLETO', 'Não dá para concluir: falta a venda de algum pedido', function (l) { return SR.moeda(soma(l, function (m) { return m.pago; })) + ' pagos fora da comparação'; });
+    situacao('aviso', 'SEM_VENDA', 'Pago sem nenhum pedido de venda no manifesto', function (l) { return SR.moeda(soma(l, function (m) { return m.pago; })) + ' pagos'; });
+    situacao('neutro', 'SEM_CUSTO', 'Sem valor pago informado (não entra na comparação)', function () { return 'Sem Adicional manual: motorista da casa ou manifesto ainda não fechado'; });
+    var semFrete = ps.filter(function (p) { return p.freteCobrado === 0; }).length;
+    add('aviso', semFrete, 'Entregas de pedido sem frete cobrado', 'Contadas por viagem', function () { irParaLista('pedidos'); $('cbBusca').value = st.busca = 'sem frete cobrado'; desenharTabela(); });
+    var dev = ps.filter(function (p) { return p.devolucao; }).length;
+    add('info', dev, 'Entregas de pedido com devolução', 'A devolução ainda não é abatida do frete nem do lucro', function () { irParaLista('pedidos'); $('cbBusca').value = st.busca = 'tem devolução'; desenharTabela(); });
+    if (!itens.length) alvo.appendChild(h('div', { class: 'mb-faixa ok' }, 'Nenhum ponto de atenção neste período.'));
+    itens.forEach(function (i) { alvo.appendChild(i); });
+  }
+
+  function desenharGrupos() {
+    var linhas = st.dados.grupos.map(function (g) {
+      return h('tr', {}, [h('td', {}, g.nome), h('td', { class: 'dir' }, SR.inteiro(g.qtdComSaldo)), h('td', { class: 'dir' }, SR.inteiro(g.qtdSePagam)), h('td', { class: 'dir' }, SR.moeda(g.cobrado)),
+        h('td', { class: 'dir' }, SR.moeda(g.pago)), h('td', { class: 'dir ' + (g.saldoFrete < -0.005 ? 'cb-neg' : '') }, sinal(g.saldoFrete))]);
+    });
+    limpar($('cbGrupos')).appendChild(h('div', { class: 'mb-caixa cb-baixa' }, h('table', { class: 'mb-tab' }, [
+      h('thead', {}, h('tr', {}, ['Grupo', 'Comparáveis', 'Frete se paga', 'Cobrado', 'Pago', 'Saldo do frete'].map(function (t, i) { return h('th', { class: i ? 'dir' : '' }, h('button', { type: 'button', tabindex: '-1' }, t)); }))),
+      h('tbody', {}, linhas)])));
+  }
+
+  function desenharBarra() {
+    var abas = limpar($('cbVisoes'));
+    Object.keys(VISOES).forEach(function (k) {
+      abas.appendChild(h('button', { type: 'button', class: 'mb-aba', role: 'tab', 'aria-selected': String(st.visao === k), onclick: function () { st.visao = k; st.ordem = null; st.limite = 300; desenharBarra(); desenharTabela(); } }, VISOES[k].nome));
+    });
+    var sel = limpar($('cbSituacao'));
+    if (st.visao !== 'manifestos') return;
+    var s = h('select', { class: 'mb-sel', 'aria-label': 'Situação', onchange: function () { st.situacao = this.value; st.limite = 300; desenharTabela(); } },
+      [h('option', { value: '' }, 'Todas as situações')].concat(Object.keys(st.dados.rotulos).map(function (k) { return h('option', { value: k }, st.dados.rotulos[k]); })));
+    s.value = st.situacao;
+    sel.appendChild(s);
+  }
+
+  function aplicarPeriodo(preset, de, ate) { st.preset = preset; carregar(de, ate); }
+  function desenharContexto() {
+    var d = st.dados, base = d.base, alvo = limpar($('cbContexto'));
+    var fimMes = base.ate.slice(0, 7) + '-01', passado = SR.somarDias(fimMes, -1);
+    var botao = function (id, nome, de, ate) { return h('button', { type: 'button', 'aria-pressed': String(st.preset === id), onclick: function () { aplicarPeriodo(id, de, ate); } }, nome); };
+    var iDe = h('input', { type: 'date', 'aria-label': 'De', value: d.periodo.de }), iAte = h('input', { type: 'date', 'aria-label': 'Até', value: d.periodo.ate });
+    alvo.appendChild(h('div', { class: 'mb-seg', role: 'group', 'aria-label': 'Período' }, [
+      botao('tudo', 'Tudo', '', ''), botao('mes', 'Último mês da base', fimMes, base.ate), botao('anterior', 'Mês anterior', passado.slice(0, 7) + '-01', passado)
+    ]));
+    var grupo = h('select', { class: 'mb-sel', 'aria-label': 'Grupo de motoristas', onchange: function () { st.grupo = this.value; st.limite = 300; desenhar(); } },
+      [h('option', { value: '' }, 'Todos os motoristas')].concat(d.grupos.map(function (g) { return h('option', { value: g.grupo }, g.nome); })));
+    grupo.value = st.grupo;
+    alvo.appendChild(h('div', { class: 'cb-filtros' }, [iDe, 'a', iAte, h('button', { type: 'button', class: 'btn leve pequeno', onclick: function () {
+      if (!iDe.value || !iAte.value || iAte.value < iDe.value) { SR.toast('Confira a data inicial e a final.'); return; }
+      aplicarPeriodo('livre', iDe.value, iAte.value);
+    } }, 'Aplicar'), grupo]));
+    alvo.appendChild(h('div', { class: 'mb-fontes' }, [
+      h('span', { class: 'mb-fonte' }, [h('span', { class: 'pt ok' }), 'Manifestos de ' + SR.dataBr(base.de) + ' a ' + SR.dataBr(base.ate)]),
+      h('span', { class: 'mb-fonte' }, [h('span', { class: 'pt ' + (d.vendas ? 'ok' : 'aviso') }), d.vendas ? 'Vendas de ' + SR.dataBr(d.vendas.de) + ' a ' + SR.dataBr(d.vendas.ate) + ' · ' + SR.inteiro(d.vendas.pedidos) + ' pedidos' : 'Vendas não importadas'])
+    ]));
+  }
+
+  function desenhar() {
+    var d = st.dados, avisos = limpar($('cbAviso'));
+    var lista = [];
+    if (d.vazio) lista.push('Não há manifestos neste período.');
+    if (d.semVenda) lista.push(SR.inteiro(d.semVenda) + ' de ' + SR.inteiro(d.ligacoes) + ' entregas de pedido estão sem venda importada. Venda recebida antes do período das vendas importadas (ou de um dia que falta) não aparece.');
+    lista.push('Se um pedido ainda tiver viagem fora dos manifestos importados, as viagens já carregadas ficam com frete a mais na divisão: o saldo pode piorar. As datas importadas são as do primeiro e do último arquivo; dias que faltem no meio não são detectados.');
+    if (d.rateioPorIgual) lista.push('Em ' + SR.inteiro(d.rateioPorIgual) + ' entregas faltou peso para dividir o pedido entre as viagens: a divisão foi por igual.');
+    lista.forEach(function (t) { avisos.appendChild(h('div', { class: 'mb-faixa', style: 'margin-bottom: var(--e-2)' }, t)); });
+    desenharHero(); desenharAtencao(); desenharGrupos(); desenharBarra(); desenharTabela();
+  }
+
+  // ── CSV da lista aberta ────────────────────────────────────────────────
+  function baixarCsv() {
+    var v = VISOES[st.visao];
+    var celula = function (x) {
+      if (x === null || x === undefined) return '';
+      if (typeof x === 'number') return String(Math.round(x * 10000) / 10000).replace('.', ',');
+      var s = String(x);
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;   // texto não vira fórmula no Excel
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    var linhas = [v.colunas.map(function (c) { return celula(c.nome); }).join(';')].concat(filtradas().map(function (r) { return v.colunas.map(function (c) { return celula(c.v(r)); }).join(';'); }));
+    var a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' })), download: 'cobertura-' + st.visao + '-' + st.dados.periodo.de + '-a-' + st.dados.periodo.ate + '.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ── importação ─────────────────────────────────────────────────────────
+  function faixa(tipo, titulo, linhas) {
+    return h('div', { class: 'mb-faixa ' + tipo, role: tipo === 'erro' ? 'alert' : 'status' }, [h('div', {}, [h('strong', {}, titulo), linhas && linhas.length ? h('ul', {}, linhas.map(function (l) { return h('li', {}, l); })) : null])]);
+  }
+  var ocupado = false;
+  /** Um arquivo de cada vez; cada um deixa a sua faixa com o resultado. */
+  function importar(arquivos) {
+    if (ocupado || !arquivos.length) return;
+    ocupado = true; $('cbEscolher').disabled = true; limpar($('cbEnvio'));
+    var seguinte = arquivos.reduce(function (fila, file) {
+      return fila.then(function () {
+        var andamento = h('strong', {}, 'Lendo ' + file.name + '…'), aviso = h('div', { class: 'mb-faixa', role: 'status' }, [h('div', { class: 'giro' }), andamento]);
+        $('cbEnvio').appendChild(aviso);
+        var passo = /\.ods$/i.test(file.name)
+          ? file.arrayBuffer().then(function (buf) { return SRCoberturaLeitor.ler(buf, function (mb) { andamento.textContent = 'Lendo ' + file.name + ' · ' + mb + ' MB'; }); })
+          : Promise.reject(new Error('Envie o relatório em .ods, como sai do Santri.'));
+        return passo.then(function (linhas) {
+          andamento.textContent = 'Guardando ' + file.name + '…';
+          return SR.chamar('importarCobertura', [{ nome: file.name, linhas: linhas }]);
+        }).then(function (r) {
+          var o = r.tipo === 'vendas' ? 'pedidos' : 'manifestos';
+          var det = r.periodo ? [SR.inteiro(r.quantidade) + ' ' + o + ' de ' + SR.dataBr(r.periodo.de) + ' a ' + SR.dataBr(r.periodo.ate) + (r.devolucoes ? ' e ' + SR.inteiro(r.devolucoes) + ' devoluções' : ''), SR.inteiro(r.novos) + ' novos · ' + SR.inteiro(r.atualizados) + ' atualizados · ' + SR.inteiro(r.iguais) + ' sem mudança'] : [];
+          aviso.replaceWith(faixa(r.gravou ? 'ok' : r.periodo ? '' : 'aviso', (r.gravou ? 'Importado: ' : r.periodo ? 'Nada mudou: ' : 'Nada foi guardado: ') + file.name, det.concat(r.avisos || [])));
+        }).catch(function (e) { aviso.replaceWith(faixa('erro', file.name, [SR.erroServidor(e)])); });
+      });
+    }, Promise.resolve());
+    seguinte.then(function () { ocupado = false; $('cbEscolher').disabled = false; $('cbArquivo').value = ''; st.preset = 'tudo'; return carregar('', ''); });
+  }
+
+  function carregar(de, ate) {
+    return SR.chamar('consultarCobertura', [de || '', ate || ''], 'Carregando a cobertura de frete…').then(function (d) {
+      var vazia = !d.base;
+      $('cbZona').classList.toggle('oculto', !vazia);
+      $('cbConteudo').classList.toggle('oculto', vazia);
+      if (vazia) { if (d.vendas) $('cbZonaVendas').textContent = 'As vendas já foram importadas (' + SR.inteiro(d.vendas.pedidos) + ' pedidos). Falta a Relação manifestos com entregas.'; return; }
+      d.vazio = !d.manifestos.length;
+      st.dados = d; st.limite = 300;
+      desenharContexto(); desenhar();
+    }).catch(function (e) { limpar($('cbEnvio')).appendChild(faixa('erro', 'Não foi possível abrir a cobertura', [SR.erroServidor(e)])); });
+  }
+
+  $('cbEscolher').addEventListener('click', function () { $('cbArquivo').click(); });
+  $('cbZona').addEventListener('click', function () { $('cbArquivo').click(); });
+  $('cbZona').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('cbArquivo').click(); } });
+  $('cbArquivo').addEventListener('change', function () { importar([].slice.call(this.files)); });
+  $('viewCobertura').addEventListener('dragover', function (e) { e.preventDefault(); });
+  $('viewCobertura').addEventListener('drop', function (e) { e.preventDefault(); importar([].slice.call(e.dataTransfer.files)); });
+  $('cbBusca').addEventListener('input', function () { st.busca = this.value; st.limite = 300; desenharTabela(); });
+  $('cbBaixar').addEventListener('click', baixarCsv);
+  $('btnCobertura').addEventListener('click', function () { SR.irPara('cobertura'); });
+  $('btnVoltarCobertura').addEventListener('click', function () { SR.irPara('home'); });
+  SR.aoEntrar.cobertura = function () { if (!ocupado) carregar(st.preset === 'tudo' || !st.dados ? '' : st.dados.periodo.de, st.preset === 'tudo' || !st.dados ? '' : st.dados.periodo.ate); };
+})();
+</script>

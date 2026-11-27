@@ -8,6 +8,7 @@
  *   APP_PAGAMENTOS   quais manifestos já foram pagos e em qual NF
  *   APP_FRETES, APP_FRETES_HIST, APP_SINCRONIZACOES   cópia da planilha de frete e a trilha do que mudou (Fase 3)
  *   APP_MOTOBOY      entregas dos motoboys vindas do Santri (tela Análise de motoboy)
+ *   APP_COB_ENTREGAS, APP_COB_VENDAS   manifestos de todos os motoristas e vendas (tela Cobertura de frete)
  *   APP_FRETE_VENDAS frete cobrado do cliente por pedido, vindo do Santri (compara com o frete pago ao motoboy)
  *   LOG_APP          quem gravou o quê, alterações e erros (oculta)
  * Rodar de novo só cria o que faltar; nada que já foi gravado é apagado.
@@ -31,6 +32,8 @@ function setup() {
   criar(CONFIG.ABA_SINCRONIZACOES, CAMPOS_SINCRONIZACAO);
   criar(CONFIG.ABA_MOTOBOY, CAMPOS_MOTOBOY);
   criar(CONFIG.ABA_FRETE_VENDAS, CAMPOS_FRETE_VENDA);
+  criar(CONFIG.ABA_COB_ENTREGAS, CAMPOS_COB_ENTREGA);
+  criar(CONFIG.ABA_COB_VENDAS, CAMPOS_COB_VENDA);
   if (!idPlanilhaFrete_()) msg.push('Frete: defina a propriedade de script FRETE_PLANILHA_ID (ID da planilha de frete) e rode "instalarSincronizacaoFrete".');
 
   // Cadastro vazio: copia Motorista, Placa e Tipo de veículo da aba mensal mais recente.

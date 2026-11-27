@@ -65,7 +65,33 @@ function interpretarFretesSobreVendas(linhas) {
   if (ordem.length && !omitiu) avisos.push('O relatório não foi exportado com "Omitir pedidos sem frete": pedido que não aparece nele não será tratado como "sem frete cobrado".');
   var datas = ordem.map(function (k) { return porPedido[k].data; }).sort();
   if (ordem.length && !periodo) periodo = { de: datas[0], ate: datas[datas.length - 1] };
-  return { emitido: emitido, pedidos: ordem.map(function (k) { return porPedido[k]; }), devolucoes: devolucoes, repetidos: repetidos, periodo: periodo, omitiuSemFrete: omitiu, avisos: avisos };
+  var lojas = {};
+  ordem.forEach(function (k) { var e = porPedido[k].empresa; if (e) lojas[nomeLoja_(e)] = true; });
+  var faltamLojas = CONFIG.LOJAS.filter(function (l) { return !lojas[nomeLoja_(l)]; });
+  if (ordem.length && omitiu && faltamLojas.length) avisos.push('O arquivo não traz pedidos de ' + faltamLojas.join(', ') + ': pedido que não aparece nele não será tratado como "sem frete cobrado".');
+  return { emitido: emitido, pedidos: ordem.map(function (k) { return porPedido[k]; }), devolucoes: devolucoes, repetidos: repetidos, periodo: periodo, omitiuSemFrete: omitiu, todasLojas: !faltamLojas.length, avisos: avisos };
+}
+
+/** "1 - SIA" e "SIA" são a mesma loja. */
+function nomeLoja_(v) { return normalizar(separarCodigoNome(v).nome); }
+
+/**
+ * O "Relação de vendas e devoluções" no formato do frete cobrado. Ele traz também os pedidos sem frete, então nada é deduzido por ausência.
+ * Para a aba não crescer à toa, guarda os pedidos com frete e, entre os sem frete, só os de `manter` (entregas guardadas e o que já estava na base).
+ * @param {Object} rel  saída de interpretarVendasLucro
+ * @param {Object} manter  pedido → true
+ */
+function freteCobradoDasVendas(rel, manter) {
+  var pedidos = rel.pedidos.filter(function (p) { return p.valorFrete > 0.005 || manter[p.pedido]; }).map(function (p) {
+    return {
+      pedido: p.pedido, data: p.data, cliente: p.cliente, valorPedido: p.liquido, tipoFrete: '', valorFrete: p.valorFrete,
+      pct: p.liquido ? arredondar2(p.valorFrete / p.liquido * 100) : null, vendedor: p.vendedor, empresa: p.empresa
+    };
+  });
+  var avisos = [];
+  if (!rel.pedidos.length) avisos.push('Não achei nenhum pedido (linhas "PED") neste arquivo.');
+  if (rel.invalidos) avisos.push(rel.invalidos + ' linha(s) sem número, data, valor líquido ou custo válidos ficaram de fora.');
+  return { emitido: rel.emitido, pedidos: pedidos, devolucoes: rel.devolucoes.length, repetidos: 0, periodo: rel.periodo, omitiuSemFrete: false, todasLojas: false, avisos: avisos };
 }
 
 /** Linhas da APP_FRETE_VENDAS: uma por pedido (a chave é o número do pedido). */
@@ -118,7 +144,7 @@ var ROTULO_COBRANCA = { COBRADO: 'Cobrado do cliente', NAO_COBRADO: 'Sem frete c
 /**
  * Frete cobrado do cliente de um pedido entregue na data `dataEntrega` (yyyy-MM-dd).
  *  COBRADO: o pedido está no relatório com frete maior que zero.
- *  NAO_COBRADO: está com frete zero, ou não está e a data cai num período exportado com "Omitir pedidos sem frete" (com a margem
+ *  NAO_COBRADO: está com frete zero, ou não está e a data cai num período exportado com "Omitir pedidos sem frete" e todas as lojas (com a margem
  *    CONFIG.MOTOBOY.MARGEM_COBERTURA_DIAS no começo, porque o pedido pode ter sido recebido dias antes da entrega).
  *  SEM_DADO: não está e o período não garante; SEM_BASE: nenhum relatório de fretes foi importado.
  * @return {{status: string, valor: number|null, linha: Object|null}}
@@ -128,6 +154,6 @@ function cobrancaDoPedido(pedido, dataEntrega, vendas) {
   var l = vendas.porPedido[pedido];
   if (l) return l.valorFrete > 0.005 ? { status: 'COBRADO', valor: l.valorFrete, linha: l } : { status: 'NAO_COBRADO', valor: 0, linha: l };
   var margem = CONFIG.MOTOBOY.MARGEM_COBERTURA_DIAS;
-  var coberto = vendas.cobertura.some(function (c) { return c.omitiu && dataEntrega && dataEntrega >= somarDias(c.de, margem) && dataEntrega <= c.ate; });
+  var coberto = vendas.cobertura.some(function (c) { return c.omitiu && c.todasLojas && dataEntrega && dataEntrega >= somarDias(c.de, margem) && dataEntrega <= c.ate; });
   return coberto ? { status: 'NAO_COBRADO', valor: 0, linha: null } : { status: 'SEM_DADO', valor: null, linha: null };
 }
